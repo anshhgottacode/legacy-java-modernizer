@@ -1,0 +1,5 @@
+com\legacy\employee\config\SecurityConfig.class
+com\legacy\employee\model\Employee.class
+com\legacy\employee\LegacyEmployeeApplication.class
+com\legacy\employee\controller\EmployeeController.class
+com\legacy\employee\repository\EmployeeRepository.class
