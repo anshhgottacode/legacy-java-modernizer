@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
 @RunWith(SpringRunner.class)
 @SpringBootTest
@@ -52,7 +53,7 @@ public class EmployeeControllerTest {
     @Test
     public void listEmployeesReturnsSeededEmployeeWhenAuthenticated() throws Exception {
         mockMvc.perform(get("/api/employees")
-                        .header("Authorization", basicAuthHeader))
+                .header("Authorization", basicAuthHeader))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Alice"));
 
@@ -64,9 +65,9 @@ public class EmployeeControllerTest {
         String payload = "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"department\":\"Platform\"}";
 
         mockMvc.perform(post("/api/employees")
-                        .header("Authorization", basicAuthHeader)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
+                .header("Authorization", basicAuthHeader)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNumber());
 
@@ -78,9 +79,21 @@ public class EmployeeControllerTest {
         String payload = "{\"name\":\"Invalid\",\"email\":\"\",\"department\":\"Platform\"}";
 
         mockMvc.perform(post("/api/employees")
-                        .header("Authorization", basicAuthHeader)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
+                .header("Authorization", basicAuthHeader)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void deleteEmployeeRemovesRecordAndReturnsNoContent() throws Exception {
+        Employee alice = employeeRepository.findAll().get(0);
+        Long aliceId = alice.getId();
+
+        mockMvc.perform(delete("/api/employees/{id}", aliceId)
+                .header("Authorization", basicAuthHeader))
+                .andExpect(status().isNoContent());
+
+        Assert.assertEquals(0, employeeRepository.count());
     }
 }
