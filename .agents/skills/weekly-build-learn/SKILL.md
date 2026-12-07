@@ -14,6 +14,7 @@ description: >-
 2. Read **only** the active week's section (and Section 2 contracts if needed) in `legacy_java_modernizer_manual.md`.
 3. Inspect existing `pom.xml` files and implemented source files on disk to verify actual state—never rely on assumptions.
 4. Present before writing any code:
+   - Active partner role (**Partner A** or **Partner B**) and which modules they own for this week.
    - What is **already completed** from prior weeks (so nothing is duplicated).
    - Exact **Week N objectives** and strict out-of-scope boundaries (do not implement Week N+1 early).
    - Technologies, core concepts to learn, task dependencies, and a realistic daily plan.
@@ -33,7 +34,7 @@ Structure each active day with:
 1. Verify the week's final checkpoint command passes cleanly (e.g., `mvn clean compile` / `mvn clean test`).
 2. Update `docs/PROGRESS.md`:
    - Mark the current week `Complete` with exact files/modules built, test results, and Git branch/PR status.
-   - Set the next week's entry scope and any Partner B handoff notes.
+   - Set the next week's entry scope for both **Partner A** and **Partner B**, plus any shared interface/handoff notes.
 3. Update `docs/ARCHITECTURE_DECISIONS.md` with key trade-offs made during the week.
 4. Deliver the End-of-Week Review:
    - Summary of implementations, technologies/concepts learned, file responsibilities, Git milestones, test results/known issues, knowledge assessment, practical exercises, interview questions, and topics to revise.

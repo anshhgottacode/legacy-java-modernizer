@@ -5,7 +5,7 @@
 ## Current State
 - **Last Completed Week:** Week 1 — *Understand the Domain Manually & Set Up the Repo* (**Complete**)
 - **Next Active Week:** **Week 2** — *Core Library Deep-Dives (Toy Prototypes)*
-- **Partner Role:** Partner A (`modernizer-scanner`, `modernizer-sandbox`, OpenRewrite in `modernizer-refactor`, `benchmark-repos`)
+- **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
@@ -24,8 +24,10 @@
 - **Partner A Focus:**
   - Study *JavaParser: Visited* (Ch 1–4) and Docker CLI basics (`eclipse-temurin:21-jdk`).
   - Build a toy `JavaParser` prototype (`StaticJavaParser.parse(...)` + `VoidVisitorAdapter`) printing `javax.*` imports and `@Test` method names from a `.java` file (can test directly against `benchmark-repos/legacy-employee-crud/`).
-- **Partner B Handoff:**
-  - Study Spring AI (`ChatClient`, Ollama, `.entity()`) + JGit; build Ollama + JGit prototypes.
+- **Partner B Focus:**
+  - Review `docs/WEEK1_BREAKING_ERRORS.md` and `week1/manual-migration` diff to see the exact Spring Boot 3 / Java 21 migration breaks firsthand.
+  - Study Spring AI (`ChatClient`, Ollama, `.entity()`) + Eclipse JGit docs; install Ollama (`qwen2.5-coder:7b` or `3b`).
+  - Build a tiny Spring Boot 3 prototype fixing a broken snippet into a Java `record` via `spring-ai-starter-model-ollama`, plus a tiny `JGit` branch/diff test.
 - **Shared Week 2 Checkpoint:**
   - Sunday 30-min Teach-Back demo of both prototypes.
   - Define scanner/runner interfaces and commit `MockCodeScanner` & `MockTestRunner` to `modernizer-core`.
