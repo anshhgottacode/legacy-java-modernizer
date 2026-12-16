@@ -15,10 +15,29 @@
     <name>modernizer-sandbox</name>
     <description>Partner A: Isolated Docker test runner (JDK 8/21) and Surefire/javac parser</description>
 
+    <properties>
+        <docker-java.version>3.4.2</docker-java.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.modernizer</groupId>
             <artifactId>modernizer-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.docker-java</groupId>
+            <artifactId>docker-java-core</artifactId>
+            <version>${docker-java.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.github.docker-java</groupId>
+            <artifactId>docker-java-transport-okhttp</artifactId>
+            <version>${docker-java.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>
