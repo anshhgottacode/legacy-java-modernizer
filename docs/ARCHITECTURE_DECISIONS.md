@@ -37,3 +37,9 @@
 - **Context:** `eclipse-temurin:8-jdk` and `eclipse-temurin:21-jdk` include only the JDK (no `mvn` binary), and `benchmark-repos/legacy-employee-crud/` has no Maven Wrapper (`mvnw`).
 - **Decision:** Use `maven:3.9-eclipse-temurin-8` and `maven:3.9-eclipse-temurin-21` (with `-v ~/.m2:/root/.m2` cache mounts) for containerized builds unless a target repo provides `./mvnw`.
 - **Consequence:** Legacy Maven builds run deterministically in both JDK 8 and JDK 21 containers without requiring host Maven or modifying target repositories.
+
+## ADR-007: Thread-Safe `JavaParser`, `MavenXpp3Reader`, and `docker-java` OkHttp Transport
+- **Date:** Week 3 (Days 1–4)
+- **Context:** `StaticJavaParser` relies on global mutable config, `ClassOrInterfaceType` nests intermediate package scopes (risking duplicate FQN hits), and Windows Docker Desktop exposes `npipe:////./pipe/docker_engine` instead of a Unix socket.
+- **Decision:** Instantiate per-parse `JavaParser(JAVA_21)` via `JavaSourceSupport`, filter qualified `ClassOrInterfaceType` nodes to outermost parents only, normalize `"1.8"`/`${...}` in `PomAnalyzer`, and configure `docker-java-transport-okhttp` (`3.4.2`) with `inspectImageCmd` exact-tag checks.
+- **Consequence:** `JavaParserCodeScanner` is thread-safe and free of duplicate FQN findings, while `DockerImageManager` connects cleanly to Windows named pipes and Linux sockets alike.

@@ -38,4 +38,8 @@ Structure each active day with:
 3. Update `docs/ARCHITECTURE_DECISIONS.md` with key trade-offs made during the week.
 4. Deliver the End-of-Week Review:
    - Summary of implementations, technologies/concepts learned, file responsibilities, Git milestones, test results/known issues, knowledge assessment, practical exercises, interview questions, and topics to revise.
-5. Instruct the user to commit/push the updated `docs/PROGRESS.md`, then open a **fresh conversation** and say `"Start Week <N+1>"`.
+5. Include a **Step-by-Step Git Commit, PR & Parallel-Merge Guide** tailored to the active partner (`Partner A` or `Partner B`):
+   - Explicit `git status` check and surgical `git add <paths>` commands (never blindly staging unrelated/dirty files) with commented logical commits.
+   - Rebase/sync with `origin/main` when the other partner has merged in parallel (`git fetch origin` -> `git rebase origin/main` -> re-run `mvn clean test` -> `git push -u origin <branch>`).
+   - How to open the GitHub Pull Request into `main` (title, summary, test evidence, and reminder of the mandatory 3-line cross-PR review summary from the other partner).
+   - How to merge cleanly (Squash & Merge on GitHub once approved, then `git checkout main && git pull origin main` and delete the merged feature branch) before starting a **fresh conversation** and saying `"Start Week <N+1>"`.
