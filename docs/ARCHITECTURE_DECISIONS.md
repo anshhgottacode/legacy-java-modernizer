@@ -43,3 +43,15 @@
 - **Context:** `StaticJavaParser` relies on global mutable config, `ClassOrInterfaceType` nests intermediate package scopes (risking duplicate FQN hits), and Windows Docker Desktop exposes `npipe:////./pipe/docker_engine` instead of a Unix socket.
 - **Decision:** Instantiate per-parse `JavaParser(JAVA_21)` via `JavaSourceSupport`, filter qualified `ClassOrInterfaceType` nodes to outermost parents only, normalize `"1.8"`/`${...}` in `PomAnalyzer`, and configure `docker-java-transport-okhttp` (`3.4.2`) with `inspectImageCmd` exact-tag checks.
 - **Consequence:** `JavaParserCodeScanner` is thread-safe and free of duplicate FQN findings, while `DockerImageManager` connects cleanly to Windows named pipes and Linux sockets alike.
+
+## ADR-008: Explicit `BeanOutputConverter` + Markdown-Fence Sanitizer & Bounded Retry in `MigrationPlannerAgent`
+- **Date:** Week 3 (Day 2)
+- **Context:** `ChatClient.call().entity(MigrationPlan.class)` discards the raw LLM response when local 7B models wrap JSON in prose or ```` ```json ... ``` ```` fences, forcing an expensive (~75s+) extra inference call.
+- **Decision:** Pass `BeanOutputConverter<MigrationPlan>.getFormat()` explicitly, read raw `.content()`, attempt `outputConverter.convert(...)` first, fall back to regex fence/`{...}` extraction + `ObjectMapper`, and cap corrective retries at `MAX_PARSE_ATTEMPTS = 2` before sorting steps by `order`.
+- **Consequence:** Noisy local model responses parse in a single LLM call without wasted latency, while genuinely malformed outputs fail fast after bounded retries.
+
+## ADR-009: Explicit Orchestrator State Machine with `PipelineHooks` & `@ConditionalOnMissingBean` Port Defaults
+- **Date:** Week 3 (Days 3–4)
+- **Context:** Partner B must build and Spring-wire `MigrationOrchestratorService` before Partner A finishes `modernizer-scanner`, `modernizer-sandbox`, and OpenRewrite (`modernizer-refactor`).
+- **Decision:** Encode `SCAN -> BASELINE_TEST -> PLAN -> DETERMINISTIC_REFACTOR -> TEST_LOOP -> REVIEW -> PR` in `MigrationOrchestratorService` using `PipelineHooks` callbacks for unbuilt stages and `AgentsDefaultConfig` (`@ConditionalOnMissingBean` for `MockCodeScanner`/`MockTestRunner`).
+- **Consequence:** Week 3 runs end-to-end against mocks and live Ollama today, and Week 4 real implementations replace the mocks automatically via Spring DI with zero code changes to the orchestrator.
