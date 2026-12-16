@@ -31,3 +31,9 @@
 - **Context:** `org.eclipse.jgit` `8.0.x` requires Java 25, while Partner B needs to start Week 3 orchestration immediately without waiting for Partner A's `modernizer-scanner` and `modernizer-sandbox`.
 - **Decision:** Pin `org.eclipse.jgit:7.5.0.202512021534-r` (Java 17+ / SLF4J 2.x), keep Week 2 prototype dependencies `<scope>test</scope>`, and add `CodeScanner` / `TestRunner` interfaces plus `MockCodeScanner` / `MockTestRunner` to `modernizer-core`.
 - **Consequence:** Both partners stay on Java 21 with zero production dependency bloat in Week 2, and Week 3 agent orchestration can code directly against stable `modernizer-core` ports.
+
+## ADR-006: Use `maven:3.9-eclipse-temurin-*` Container Images When Target Repos Lack `mvnw`
+- **Date:** Week 2 (Day 3)
+- **Context:** `eclipse-temurin:8-jdk` and `eclipse-temurin:21-jdk` include only the JDK (no `mvn` binary), and `benchmark-repos/legacy-employee-crud/` has no Maven Wrapper (`mvnw`).
+- **Decision:** Use `maven:3.9-eclipse-temurin-8` and `maven:3.9-eclipse-temurin-21` (with `-v ~/.m2:/root/.m2` cache mounts) for containerized builds unless a target repo provides `./mvnw`.
+- **Consequence:** Legacy Maven builds run deterministically in both JDK 8 and JDK 21 containers without requiring host Maven or modifying target repositories.
