@@ -3,9 +3,33 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 2 — *Core Library Deep-Dives (Toy Prototypes)* (**Complete — Partner B merged on `main`; Partner A verified on `feat/scanner-week2`**)
-- **Next Active Week:** **Week 3** — *Build the Code Scanner, Docker Sandbox Setup & Planner/Orchestrator Skeleton*
+- **Last Completed Week:** Week 2 — *Core Library Deep-Dives (Toy Prototypes)* (**Complete**); **Week 3 Partner A (`modernizer-scanner`, `modernizer-sandbox` Part 1) Complete on `feat/scanner-week3`**; **Week 3 Partner B (`modernizer-agents`) Pending**
+- **Next Active Week:** **Week 3 (Partner B)** -> then **Week 4** — *Deterministic Refactoring (`OpenRewrite`) & Sandbox Verification*
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
+
+---
+
+## Week 3 Status (`Partner A Complete` on `feat/scanner-week3` | `Partner B Pending`)
+
+### Completed & Verified (Partner A)
+- **Day 1 — `modernizer-scanner` POM Analyzer:**
+  - Added `org.apache.maven:maven-model:3.9.11` to `modernizer-scanner/pom.xml`.
+  - Built `com.modernizer.scanner.PomAnalyzer` (`MavenXpp3Reader`) extracting `javaVersion` (`java.version` / `maven.compiler.*` fallback, normalizing `"1.8"` → `8`, guarding unresolved `${...}`) and `springBootVersion` (`spring-boot-starter-parent`), emitting `POM_DEPENDENCY` `CodeIssue`s (`PomAnalyzerTest`: `4/4` passing).
+- **Day 2 — `modernizer-scanner` AST Issue Visitor:**
+  - Built `com.modernizer.scanner.JavaSourceIssueAnalyzer` (`VoidVisitorAdapter`) scanning `src/main/java` and `src/test/java` for `javax.persistence`/`javax.servlet`/`javax.validation` imports & inline FQNs (`JAVAX_NAMESPACE`), `WebSecurityConfigurerAdapter` / `GlobalMethodSecurityConfiguration` / `@EnableGlobalMethodSecurity` (`SPRING_SECURITY_5`), and `sun.misc.BASE64Encoder`/`Decoder` + `javax.xml.bind.*` (`REMOVED_JDK_API`) (`JavaSourceIssueAnalyzerTest`: `3/3` passing).
+- **Day 3 — Test Baseline Counter & `CodeScanner` Implementation:**
+  - Extracted shared `JavaSourceSupport` helper (`JAVA_21` `JavaParser` config, deterministic file walking, Unix-normalized paths).
+  - Built `com.modernizer.scanner.TestBaselineAnalyzer` counting `@Test` methods and `assert*` calls per test file under `src/test/java` (`TestBaselineAnalyzerTest`: `3/3` passing).
+  - Implemented `com.modernizer.scanner.JavaParserCodeScanner` (`implements CodeScanner`) combining POM, AST source, and test baseline results into `MigrationManifest`.
+- **Day 4 — `modernizer-sandbox` Part 1 (`docker-java` + OkHttp):**
+  - Added `docker-java-core:3.4.2` and `docker-java-transport-okhttp:3.4.2` to `modernizer-sandbox/pom.xml`.
+  - Built `com.modernizer.sandbox.DockerImageManager` (`OkDockerHttpClient`, Windows `npipe` / Unix socket support, `inspectImageCmd` exact-tag check + bounded pull) verifying `maven:3.9-eclipse-temurin-8` and `maven:3.9-eclipse-temurin-21` (`ADR-006`) live against Docker Engine (`DockerImageManagerTest`: `2/2` passing, `0` skipped).
+- **Day 5 — Week 3 Partner A Checkpoint & Reactor Verification:**
+  - Added `jackson-databind` and `com.modernizer.scanner.ScannerReportCli` (`toJson(MigrationManifest)` + CLI `main`) to `modernizer-scanner`; verified JSON `MigrationManifest` output on `benchmark-repos/legacy-employee-crud` (`1.8`, `2.7.18`, `13` issues, `5` baseline tests, `3` assertions in `EmployeeControllerTest.java`).
+  - Full reactor `mvn clean test` passed (`8/8` modules `SUCCESS`: `modernizer-core` `7/7`, `modernizer-scanner` `17/17`, `modernizer-sandbox` `2/2`, `modernizer-git` `2/2`; `modernizer-agents` `2/2` skipped while Ollama offline).
+
+### Pending (Partner B — Week 3)
+- Build **Migration Planner** (`ChatClient` + `qwen2.5-coder:7b` + `.entity(MigrationPlan.class)` with markdown-fence JSON fallback) and `MigrationOrchestratorService` state loop (`SCAN -> BASELINE_TEST -> PLAN -> DETERMINISTIC_REFACTOR -> TEST_LOOP -> REVIEW -> PR`) wired against `MockCodeScanner` and `MockTestRunner`.
 
 ---
 
@@ -41,16 +65,12 @@
 
 ---
 
-## Next Week Entry Scope: Week 3 (Do Not Re-Do Weeks 1–2)
+## Next Week Entry Scope: Week 4 (Partner A) & Remaining Week 3 (Partner B)
 - **Shared Interface Handoff (`modernizer-core`):**
-  - Partner A implements `com.modernizer.core.port.CodeScanner` (`MigrationManifest scan(Path repoPath)`) in `modernizer-scanner` and `com.modernizer.core.port.TestRunner` (`TestRunResult runTests(Path repoPath, int javaVersion)`) in `modernizer-sandbox`.
-  - Partner B consumes `CodeScanner` and `TestRunner` in `modernizer-agents` using `MockCodeScanner` and `MockTestRunner` until Partner A's real implementations land.
-- **Partner A Focus (`modernizer-scanner`, `modernizer-sandbox` Part 1):**
-  - Parse `pom.xml` with `MavenXpp3Reader` (`maven-model`) for `<java.version>` and `<spring-boot-starter-parent>`.
-  - Walk `src/main/java` and `src/test/java` with `JavaParser` (`VoidVisitorAdapter`) to detect `javax.*`, `WebSecurityConfigurerAdapter`, removed JDK 8 APIs, and `@Test` + `assert*` counts into `MigrationManifest`.
-  - Set up `docker-java` (`docker-java-core` + `docker-java-transport-okhttp`) to pull JDK 8 and JDK 21 images (`eclipse-temurin:*-jdk` / `maven:3.9-eclipse-temurin-*` per `ADR-006`).
-- **Partner B Focus (`modernizer-agents` — Planner + Orchestrator State Loop Skeleton):**
-  - Build **Migration Planner** (`ChatClient` + `qwen2.5-coder:7b` + `.entity(MigrationPlan.class)` with markdown-fence JSON fallback) consuming `MigrationManifest`.
-  - Build `MigrationOrchestratorService` state machine (`SCAN -> BASELINE_TEST -> PLAN -> DETERMINISTIC_REFACTOR -> TEST_LOOP (max 3-4 retries) -> REVIEW -> PR`) wired against `MockCodeScanner` and `MockTestRunner`.
-- **Shared Week 3 Checkpoint:**
-  - Partner A scans real legacy repos into JSON `MigrationManifest`; Partner B runs the orchestrator state machine end-to-end against mocks using local Ollama.
+  - Partner A's `JavaParserCodeScanner` (`CodeScanner`) is ready on `feat/scanner-week3` for PR review and merge to `main`.
+  - Partner B still needs to complete Week 3 (`MigrationPlannerAgent` + `MigrationOrchestratorService` using `MockCodeScanner` / `MockTestRunner`) before the Week 4 Integration Milestone replaces mocks with Partner A's real implementations.
+- **Partner A Focus — Week 4 (`modernizer-sandbox` Part 2 & `modernizer-refactor` OpenRewrite):**
+  - Implement `DockerTestRunner` (`implements TestRunner`) mounting target repos and `~/.m2` into `maven:3.9-eclipse-temurin-21` / `-8`, running `mvn test -B`, parsing `target/surefire-reports/TEST-*.xml` via `DocumentBuilderFactory` into `TestFailure`s, and regex-parsing `[ERROR]` lines into `CompilerError`s.
+  - Integrate OpenRewrite (`UpgradeToJava21`, `UpgradeSpringBoot_3_4`) in `modernizer-refactor` via `maven-invoker` (`rewrite-maven-plugin:run`) to avoid Spring Boot classpath collisions.
+- **Partner B Focus — After Week 3 Completion → Week 4 (`modernizer-git` + AI Refactor):**
+  - Build `GitWorkspaceService` with JGit (temp clone, `ai-modernize/java21-sb3` branch, commit per phase, `DiffFormatter` unified diffs) and `AiRefactorAgent` (Spring AI + Ollama targeted repair prompts).
