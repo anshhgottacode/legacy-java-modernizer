@@ -37,3 +37,15 @@
 - **Context:** `eclipse-temurin:8-jdk` and `eclipse-temurin:21-jdk` include only the JDK (no `mvn` binary), and `benchmark-repos/legacy-employee-crud/` has no Maven Wrapper (`mvnw`).
 - **Decision:** Use `maven:3.9-eclipse-temurin-8` and `maven:3.9-eclipse-temurin-21` (with `-v ~/.m2:/root/.m2` cache mounts) for containerized builds unless a target repo provides `./mvnw`.
 - **Consequence:** Legacy Maven builds run deterministically in both JDK 8 and JDK 21 containers without requiring host Maven or modifying target repositories.
+
+## ADR-007: Explicit `BeanOutputConverter` + Markdown-Fence Sanitizer & Bounded Retry in `MigrationPlannerAgent`
+- **Date:** Week 3 (Day 2)
+- **Context:** `ChatClient.call().entity(MigrationPlan.class)` discards the raw LLM response when local 7B models wrap JSON in prose or ```` ```json ... ``` ```` fences, forcing an expensive (~75s+) extra inference call.
+- **Decision:** Pass `BeanOutputConverter<MigrationPlan>.getFormat()` explicitly, read raw `.content()`, attempt `outputConverter.convert(...)` first, fall back to regex fence/`{...}` extraction + `ObjectMapper`, and cap corrective retries at `MAX_PARSE_ATTEMPTS = 2` before sorting steps by `order`.
+- **Consequence:** Noisy local model responses parse in a single LLM call without wasted latency, while genuinely malformed outputs fail fast after bounded retries.
+
+## ADR-008: Explicit Orchestrator State Machine with `PipelineHooks` & `@ConditionalOnMissingBean` Port Defaults
+- **Date:** Week 3 (Days 3–4)
+- **Context:** Partner B must build and Spring-wire `MigrationOrchestratorService` before Partner A finishes `modernizer-scanner`, `modernizer-sandbox`, and OpenRewrite (`modernizer-refactor`).
+- **Decision:** Encode `SCAN -> BASELINE_TEST -> PLAN -> DETERMINISTIC_REFACTOR -> TEST_LOOP -> REVIEW -> PR` in `MigrationOrchestratorService` using `PipelineHooks` callbacks for unbuilt stages and `AgentsDefaultConfig` (`@ConditionalOnMissingBean` for `MockCodeScanner`/`MockTestRunner`).
+- **Consequence:** Week 3 runs end-to-end against mocks and live Ollama today, and Week 4 real implementations replace the mocks automatically via Spring DI with zero code changes to the orchestrator.
