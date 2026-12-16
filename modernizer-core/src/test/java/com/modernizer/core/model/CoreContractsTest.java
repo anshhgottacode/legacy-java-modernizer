@@ -65,4 +65,50 @@ class CoreContractsTest {
         assertEquals(err1, err2);
         assertEquals(err1.hashCode(), err2.hashCode());
     }
+
+@Test
+void testFailureEqualityByValue() {
+    TestFailure failure1 = new TestFailure(
+            "EmployeeTest",
+            "testCreateEmployee",
+            "Expected true but was false",
+            "Stack trace here"
+    );
+
+    TestFailure failure2 = new TestFailure(
+            "EmployeeTest",
+            "testCreateEmployee",
+            "Expected true but was false",
+            "Stack trace here"
+    );
+
+    assertEquals(failure1, failure2);
+    assertEquals(failure1.hashCode(), failure2.hashCode());
+}
+
+@Test
+void testRunResultCompilerErrorsAreImmutable() {
+    TestRunResult result = new TestRunResult(
+            true,
+            false,
+            5,
+            1,
+            1200L,
+            List.of(),
+            List.of()
+    );
+
+    assertThrows(
+            UnsupportedOperationException.class,
+            () -> result.compilerErrors().add(
+                    new CompilerError(
+                            "SecurityConfig.java",
+                            8,
+                            72,
+                            "cannot find symbol"
+                    )
+            )
+    );
+}
+
 }
