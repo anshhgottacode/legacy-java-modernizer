@@ -3,13 +3,13 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 3 (`Complete` — merged on `main`: Partner A PR #3 `6f9fdbd`, Partner B PR #4 `f45c56e`)
-- **Active Week:** **Week 4** — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Partner A `Complete` — ready for PR; Partner B pending**)
+- **Last Completed Week:** Week 4 — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Partner A merged on `main` (`7487895`); Partner B rebased & ready on `feat/git-airefactor-week4`**)
+- **Next Active Week:** **Week 5** — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Multi-Repo Benchmark Suite*
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 4 Status (`Partner A Complete` — Pending Partner B & Live Docker/OpenRewrite/Ollama Run)
+## Week 4 Status (`Partner A Merged on main (7487895)`; `Partner B Ready on feat/git-airefactor-week4`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-sandbox` Container Runner & `javac` Error Parser:**
@@ -22,13 +22,24 @@
   - Built `OpenRewriteResult` and `com.modernizer.refactor.openrewrite.OpenRewriteRunner` (`ADR-011`) extracting `StepStrategy.OPENREWRITE_RECIPE` steps from `MigrationPlan` (with fallback to `UpgradeToJava21` + `UpgradeSpringBoot_3_4`), mapping recipe prefixes to `rewrite-migrate-java`/`rewrite-spring`/`rewrite-testing-frameworks` coordinates, and resolving `mvnw`/`MAVEN_HOME`/`M2_HOME`/`PATH` (`OpenRewriteRunnerTest`: `4` offline passing, `1` gated live test `-Dmodernizer.live.openrewrite=true`).
 - **Day 4 — Spring DI Real Port Wiring (`modernizer-agents`):**
   - Added `com.modernizer.agents.orchestrator.PartnerAPortsConfig` registering `JavaParserCodeScanner`, `DockerTestRunner` (`destroyMethod = "close"`), and `OpenRewriteRunner` (`ADR-011`).
-  - Updated `AgentsDefaultConfig` with `@Bean @ConditionalOnMissingBean(PipelineHooks.class) defaultPipelineHooks(ObjectProvider<OpenRewriteRunner>)` and `MigrationOrchestratorService` with an `@Autowired` 4-arg constructor accepting `ObjectProvider<PipelineHooks>`, verified by `PartnerAPortsWiringTest` (`2` offline passing, `1` gated live checkpoint test `-Dmodernizer.live.checkpoint=true`).
+  - Updated `AgentsDefaultConfig` with `@Bean @ConditionalOnMissingBean(PipelineHooks.class) defaultPipelineHooks(...)` and `MigrationOrchestratorService` with an `@Autowired` 4-arg constructor accepting `ObjectProvider<PipelineHooks>`, verified by `PartnerAPortsWiringTest` (`2` offline passing, `1` gated live checkpoint test `-Dmodernizer.live.checkpoint=true`).
 - **Day 5 — Week 4 Partner A Checkpoint & Closeout:**
   - Verified full 8-module reactor `mvn clean test -B` (`0` failures/errors; live Docker/Ollama/OpenRewrite tests guarded cleanly by `Assumptions`) and documented `ADR-010` & `ADR-011`.
 
-### Remaining for Week 4 (Partner B)
-- **`modernizer-git`:** Promote `org.eclipse.jgit` from `test` to `compile` scope in `modernizer-git/pom.xml` and implement `GitWorkspaceService` (clone/copy to temp workspace, `ai-modernize/java21-sb3` branch, stage/commit per phase, unified `git diff` via `DiffFormatter`).
-- **`modernizer-refactor` (AI Repair):** Add Spring AI `ChatClient` + `CodePatch(filePath, updatedFullFileContent, explanation)` `AiRefactorAgent` with tight single-file prompts (`CompilerError`/`TestFailure` + Spring Boot 3 cheat-sheet), then wire `AiRefactorAgent` + `GitWorkspaceService` into `PipelineHooks` alongside Partner A's `PartnerAPortsConfig`.
+### Completed & Verified (Partner B)
+- **Day 1 — `modernizer-git` `GitWorkspaceService` Lifecycle:**
+  - Promoted `org.eclipse.jgit:7.5.0.202512021534-r` to compile scope in `modernizer-git/pom.xml` (`ADR-005`).
+  - Built `com.modernizer.git.GitWorkspaceService` (`DEFAULT_BRANCH = "ai-modernize/java21-sb3"`) and `GitWorkspaceException`: clones real Git repos or snapshots non-Git benchmark directories (skipping `.git`/`target`) with a baseline commit on `main`, and commits per phase via two-pass staging (`addFilepattern(".")` + `setUpdate(true)`) while skipping clean-tree no-ops (`GitWorkspaceServiceTest`: `4/4` passing on Day 1).
+- **Day 2 — `modernizer-git` Unified Diffs via `DiffFormatter`:**
+  - Added `headCommitSha`, `diffWorkingTree`, `diffBetweenCommits`, `diffFromBaseline`, and `changedFilesFromBaseline` in `GitWorkspaceService` using JGit `DiffFormatter` (`RawTextComparator.DEFAULT`, `setDetectRenames(true)`), resolving `refs/remotes/origin/HEAD` → `refs/heads/main` → `refs/heads/master` (`GitWorkspaceServiceTest`: `6/6`, `JGitBranchAndDiffPrototypeTest`: `2/2`).
+- **Day 3 — `modernizer-refactor` `AiRefactorAgent` & `CodePatch`:**
+  - Added `spring-ai-starter-model-ollama` (compile scope) and `spring-boot-starter-test` (test scope) to `modernizer-refactor/pom.xml` alongside Partner A's `maven-invoker`.
+  - Built `com.modernizer.refactor.ai.CodePatch(filePath, updatedFullFileContent, explanation)`, `MigrationCheatSheet` (keyword-gated Java 21 / Security 6 / JUnit 5 hints), and `AiRefactorAgent` with string-aware balanced-brace JSON extraction (`ADR-012`), Java code-fence stripping, `/workspace/` container path matching, path-traversal guards, and `MAX_PARSE_ATTEMPTS = 2` (`AiRefactorAgentTest`: `4/4` passing).
+- **Day 4 — `modernizer-agents` Hook Injection & Repair Wiring:**
+  - Built `AiRepairPipelineStep` (compiler errors → test failures → `AI_SEMANTIC_REFACTOR` targets, capped at `DEFAULT_MAX_FILES_PER_ATTEMPT = 3`, committing each attempt via `GitWorkspaceService`) and `ModernizerPipelineConfig`, composed into `AgentsDefaultConfig.defaultPipelineHooks(...)` alongside Partner A's `OpenRewriteRunner` (`ADR-012`).
+  - Verified with `AiRepairPipelineStepTest` (`2/2` offline) and `AiRepairOrchestratorLiveTest` (`1/1` live Ollama `qwen2.5-coder:7b` + `JavaParserCodeScanner` + `GitWorkspaceService`).
+- **Day 5 — Week 4 Partner B Checkpoint & Rebase onto Partner A `main` (`7487895`):**
+  - Added `LegacyEmployeeCrudIntegrationTest` verifying an isolated `GitWorkspaceService` snapshot of `benchmark-repos/legacy-employee-crud` plus full `PartnerAPortsConfig` + `AgentsDefaultConfig` + `ModernizerPipelineConfig` Spring wiring.
 
 ---
 
@@ -97,10 +108,12 @@
 
 ---
 
-## Next Week Entry Scope: Partner B Week 4 Completion -> Week 5 Self-Healing Loop
-- **Immediate Handoff (Partner B Week 4):**
-  - Partner A's `PartnerAPortsConfig` (`JavaParserCodeScanner`, `DockerTestRunner`, `OpenRewriteRunner`) and `ObjectProvider<PipelineHooks>` wiring are ready to merge via Partner A's Week 4 PR (`feat/sandbox-refactor-week4`).
-  - Partner B finishes `GitWorkspaceService` (`modernizer-git`) and `AiRefactorAgent` (`modernizer-refactor`), then plugs `aiRepair` into `PipelineHooks` to complete the shared Week 4 integration milestone on `benchmark-repos/legacy-employee-crud` (with Docker Desktop + Ollama running).
-- **Week 5 Entry Scope (After Partner B Completes Week 4):**
-  - **Partner A:** Run live containerized benchmarks + harden OpenRewrite/Docker edge cases across additional Java 8 / Spring Boot 2 benchmark repos without modifying `benchmark-repos/legacy-employee-crud`.
-  - **Partner B:** Complete the closed-loop `AI Refactor <-> Docker Test Runner` self-healing loop and implement the `AstIntegrityChecker` / `ReviewerAgent` guardrail (`@Test` and assertion count regression gates).
+## Next Week Entry Scope: Week 5 — The Self-Healing Loop & Curated Benchmark Suite
+- **Immediate Week 5 Kickoff Check (with Docker Desktop + Ollama running):**
+  - Run the live integrated Week 4/5 smoke test across `PartnerAPortsConfig` + `AgentsDefaultConfig` + `ModernizerPipelineConfig` on an isolated `GitWorkspaceService` snapshot of `benchmark-repos/legacy-employee-crud` (`DockerTestRunner` + `OpenRewriteRunner` + `AiRefactorAgent` + `GitWorkspaceService`).
+- **Partner A Focus (Week 5 Benchmark Suite & Sandbox Hardening):**
+  - Expand `benchmark-repos/` to 4 varied Java 8 / Spring Boot 2.x repos (CRUD, Spring Security 5, Removed JDK 8 APIs + JUnit 4, and a real OSS legacy repo such as PetClinic) without modifying `benchmark-repos/legacy-employee-crud`.
+  - Harden `OpenRewriteRunner` / `DockerTestRunner` against real-world multi-module or wrapper-based benchmark edge cases.
+- **Partner B Focus (Week 5 Self-Healing Loop Hardening):**
+  - Tune the `TEST_LOOP` in `MigrationOrchestratorService` + `AiRepairPipelineStep` against real `DockerTestRunner` + `OpenRewriteRunner` output across the 4 benchmark repos.
+  - Track `(compilerErrorCount, failedTestCount)` per iteration and implement regression rollback via `GitWorkspaceService` (roll back to the previous commit and transition to `NEEDS_HUMAN_REVIEW` if error counts increase for 2 consecutive tries).
