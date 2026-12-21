@@ -8,6 +8,7 @@ import com.modernizer.core.model.RiskLevel;
 import com.modernizer.core.model.TestRunResult;
 import com.modernizer.core.port.CodeScanner;
 import com.modernizer.core.port.TestRunner;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -35,7 +36,6 @@ public class MigrationOrchestratorService {
     private final PipelineHooks hooks;
     private final int maxRepairRetries;
 
-    @Autowired
     public MigrationOrchestratorService(
             CodeScanner codeScanner,
             TestRunner testRunner,
@@ -46,6 +46,23 @@ public class MigrationOrchestratorService {
                 testRunner,
                 Objects.requireNonNull(plannerAgent, "plannerAgent must not be null")::plan,
                 PipelineHooks.noop(),
+                DEFAULT_MAX_REPAIR_RETRIES
+        );
+    }
+
+    @Autowired
+    public MigrationOrchestratorService(
+            CodeScanner codeScanner,
+            TestRunner testRunner,
+            MigrationPlannerAgent plannerAgent,
+            ObjectProvider<PipelineHooks> pipelineHooksProvider
+    ) {
+        this(
+                codeScanner,
+                testRunner,
+                Objects.requireNonNull(plannerAgent, "plannerAgent must not be null")::plan,
+                Objects.requireNonNull(pipelineHooksProvider, "pipelineHooksProvider must not be null")
+                        .getIfAvailable(PipelineHooks::noop),
                 DEFAULT_MAX_REPAIR_RETRIES
         );
     }
