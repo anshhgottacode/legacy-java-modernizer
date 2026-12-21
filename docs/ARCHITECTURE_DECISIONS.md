@@ -55,3 +55,15 @@
 - **Context:** Partner B must build and Spring-wire `MigrationOrchestratorService` before Partner A finishes `modernizer-scanner`, `modernizer-sandbox`, and OpenRewrite (`modernizer-refactor`).
 - **Decision:** Encode `SCAN -> BASELINE_TEST -> PLAN -> DETERMINISTIC_REFACTOR -> TEST_LOOP -> REVIEW -> PR` in `MigrationOrchestratorService` using `PipelineHooks` callbacks for unbuilt stages and `AgentsDefaultConfig` (`@ConditionalOnMissingBean` for `MockCodeScanner`/`MockTestRunner`).
 - **Consequence:** Week 3 runs end-to-end against mocks and live Ollama today, and Week 4 real implementations replace the mocks automatically via Spring DI with zero code changes to the orchestrator.
+
+## ADR-010: Isolated `DockerTestRunner` with `~/.m2/repository` Cache, Secure DOM Parsing & Stale-Report Clearing
+- **Date:** Week 4 (Days 1–2)
+- **Context:** Multi-JDK verification requires isolating Java 8 and Java 21 builds without re-downloading dependencies, parsing `javac` diagnostics across Windows/container paths, and preventing stale `target/surefire-reports/TEST-*.xml` files from polluting failed compile iterations.
+- **Decision:** Mount `<repo>` → `/workspace` and `~/.m2/repository` → `/root/.m2/repository` (avoiding host `settings.xml`), stream logs + enforce bounded `awaitStatusCode` timeouts with `finally` container force-removal, clear `TEST-*.xml` before runs and skip Surefire parsing when `!compiled`, and configure XXE-hardened `DocumentBuilderFactory` (`disallow-doctype-decl`).
+- **Consequence:** `DockerTestRunner` safely isolates JDK 8/21 Maven builds, folds `symbol:`/`location:` lines into repo-relative `CompilerError`s, and never reports stale test counts on compile failures.
+
+## ADR-011: Out-of-Process OpenRewrite via `maven-invoker` & `PartnerAPortsConfig` Spring DI Wiring
+- **Date:** Week 4 (Days 3–4)
+- **Context:** Embedding OpenRewrite recipe dependencies directly into Spring Boot `3.4.1` / Spring AI `1.0.3` risks Jackson/ASM/JDT classpath collisions, `maven-invoker:3.3.0` does not search `PATH` when `MAVEN_HOME` is unset on Windows, and library modules must remain Spring-free.
+- **Decision:** Invoke `org.openrewrite.maven:rewrite-maven-plugin:run` out-of-process via `OpenRewriteRunner` (resolving `mvnw`/`MAVEN_HOME`/`M2_HOME`/`PATH` and mapping recipe prefixes to `rewrite-migrate-java`/`rewrite-spring` coordinates), and wire `JavaParserCodeScanner`, `DockerTestRunner`, and `OpenRewriteRunner` in `PartnerAPortsConfig` + `ObjectProvider<PipelineHooks>` in `modernizer-agents`.
+- **Consequence:** OpenRewrite upgrades `pom.xml` and `javax.*` imports without classpath conflicts, and Partner A's production beans replace `AgentsDefaultConfig`'s mocks automatically via Spring DI.

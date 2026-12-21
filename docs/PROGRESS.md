@@ -3,13 +3,36 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 3 — *Code Scanner, Docker Sandbox Part 1, Migration Planner & Orchestrator State Loop* (**Complete — Partner A merged on `main` (`6f9fdbd`); Partner B ready on `feat/planner-week3`**)
-- **Next Active Week:** **Week 4** — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`*
+- **Last Completed Week:** Week 3 (`Complete` — merged on `main`: Partner A PR #3 `6f9fdbd`, Partner B PR #4 `f45c56e`)
+- **Active Week:** **Week 4** — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Partner A `Complete` — ready for PR; Partner B pending**)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 3 Status (`Complete` — Partner A merged on `main` (`6f9fdbd`); Partner B verified on `feat/planner-week3`)
+## Week 4 Status (`Partner A Complete` — Pending Partner B & Live Docker/OpenRewrite/Ollama Run)
+
+### Completed & Verified (Partner A)
+- **Day 1 — `modernizer-sandbox` Container Runner & `javac` Error Parser:**
+  - Built `com.modernizer.sandbox.CompilerErrorLogParser` regex-parsing `[ERROR] <path>:[line,col] <msg>` with optional columns, `symbol:`/`location:` continuation line folding, `/workspace/` and Windows `/C:/...` path normalization, and compile-vs-Surefire failure disambiguation (`CompilerErrorLogParserTest`: `3/3` passing).
+  - Built `com.modernizer.sandbox.DockerTestRunner` (`implements TestRunner, AutoCloseable`) mounting `<repo>` → `/workspace` and `~/.m2/repository` → `/root/.m2/repository` into `maven:3.9-eclipse-temurin-8`/`21`, supporting `./mvnw` vs `mvn test -B`, streaming stdout/stderr logs, enforcing `awaitStatusCode` timeouts, and force-removing containers in `finally`.
+- **Day 2 — `modernizer-sandbox` Surefire XML DOM Parser:**
+  - Built `com.modernizer.sandbox.SurefireReportParser` using XXE-hardened `DocumentBuilderFactory` (`FEATURE_SECURE_PROCESSING` + `disallow-doctype-decl`) to parse `target/surefire-reports/TEST-*.xml` (`<failure>` + `<error>` elements) into `TestFailure`s and clear stale reports prior to each container run (`SurefireReportParserTest`: `3/3` passing; `DockerTestRunnerTest`: `3` offline passing, `1` live Docker test skipped while Docker Desktop is stopped).
+- **Day 3 — `modernizer-refactor` OpenRewrite Runner (`maven-invoker`):**
+  - Added `org.apache.maven.shared:maven-invoker:3.3.0` and `junit-jupiter` to `modernizer-refactor/pom.xml`.
+  - Built `OpenRewriteResult` and `com.modernizer.refactor.openrewrite.OpenRewriteRunner` (`ADR-011`) extracting `StepStrategy.OPENREWRITE_RECIPE` steps from `MigrationPlan` (with fallback to `UpgradeToJava21` + `UpgradeSpringBoot_3_4`), mapping recipe prefixes to `rewrite-migrate-java`/`rewrite-spring`/`rewrite-testing-frameworks` coordinates, and resolving `mvnw`/`MAVEN_HOME`/`M2_HOME`/`PATH` (`OpenRewriteRunnerTest`: `4` offline passing, `1` gated live test `-Dmodernizer.live.openrewrite=true`).
+- **Day 4 — Spring DI Real Port Wiring (`modernizer-agents`):**
+  - Added `com.modernizer.agents.orchestrator.PartnerAPortsConfig` registering `JavaParserCodeScanner`, `DockerTestRunner` (`destroyMethod = "close"`), and `OpenRewriteRunner` (`ADR-011`).
+  - Updated `AgentsDefaultConfig` with `@Bean @ConditionalOnMissingBean(PipelineHooks.class) defaultPipelineHooks(ObjectProvider<OpenRewriteRunner>)` and `MigrationOrchestratorService` with an `@Autowired` 4-arg constructor accepting `ObjectProvider<PipelineHooks>`, verified by `PartnerAPortsWiringTest` (`2` offline passing, `1` gated live checkpoint test `-Dmodernizer.live.checkpoint=true`).
+- **Day 5 — Week 4 Partner A Checkpoint & Closeout:**
+  - Verified full 8-module reactor `mvn clean test -B` (`0` failures/errors; live Docker/Ollama/OpenRewrite tests guarded cleanly by `Assumptions`) and documented `ADR-010` & `ADR-011`.
+
+### Remaining for Week 4 (Partner B)
+- **`modernizer-git`:** Promote `org.eclipse.jgit` from `test` to `compile` scope in `modernizer-git/pom.xml` and implement `GitWorkspaceService` (clone/copy to temp workspace, `ai-modernize/java21-sb3` branch, stage/commit per phase, unified `git diff` via `DiffFormatter`).
+- **`modernizer-refactor` (AI Repair):** Add Spring AI `ChatClient` + `CodePatch(filePath, updatedFullFileContent, explanation)` `AiRefactorAgent` with tight single-file prompts (`CompilerError`/`TestFailure` + Spring Boot 3 cheat-sheet), then wire `AiRefactorAgent` + `GitWorkspaceService` into `PipelineHooks` alongside Partner A's `PartnerAPortsConfig`.
+
+---
+
+## Week 3 Status (`Complete` — Merged on `main`: PR #3 `6f9fdbd` & PR #4 `f45c56e`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-scanner` POM Analyzer:**
@@ -74,15 +97,10 @@
 
 ---
 
-## Next Week Entry Scope: Week 4 (Do Not Re-Do Weeks 1–3)
-- **Shared Integration Handoff (`modernizer-core`, `modernizer-scanner`, `modernizer-sandbox`, `modernizer-agents`):**
-  - Partner A's `JavaParserCodeScanner` (`CodeScanner`) is on `main` (`6f9fdbd`); once `DockerTestRunner` (`TestRunner`) is registered in Week 4, `AgentsDefaultConfig`'s `@ConditionalOnMissingBean` mock beans (`ADR-009`) will automatically yield to the real implementations.
-  - Partner B integrates OpenRewrite (`modernizer-refactor`, Partner A) and `AiRefactorAgent` (`modernizer-refactor`, Partner B) into `MigrationOrchestratorService.PipelineHooks`.
-- **Partner A Focus (`modernizer-sandbox` Part 2 & `modernizer-refactor` OpenRewrite):**
-  - Implement `DockerTestRunner` (`implements TestRunner`) mounting target repos and `~/.m2` into `maven:3.9-eclipse-temurin-21` / `-8` (`ADR-006`), running `mvn test -B`, parsing `target/surefire-reports/TEST-*.xml` via `DocumentBuilderFactory` into `TestFailure`s, and regex-parsing `[ERROR]` lines into `CompilerError`s.
-  - Integrate OpenRewrite (`UpgradeToJava21`, `UpgradeSpringBoot_3_4`) in `modernizer-refactor` via `maven-invoker` (`rewrite-maven-plugin:run`) to avoid Spring Boot classpath collisions.
-- **Partner B Focus (`modernizer-git` & `modernizer-refactor` AI Repair Agent):**
-  - Build `GitWorkspaceService` using Eclipse JGit (`clone` to temp workspace, create `ai-modernize/java21-sb3` branch, stage/commit per phase, generate unified `git diff` via `DiffFormatter`).
-  - Build `AiRefactorAgent` using Spring AI `ChatClient` + Ollama (`CodePatch(filePath, updatedFullFileContent, explanation)`) with tight single-file prompts (failing `.java` file + exact `CompilerError`/`TestFailure` lines + Spring Boot 3 migration cheat-sheet).
-- **Shared Week 4 Checkpoint:**
-  - Replace `MockCodeScanner`, `MockTestRunner`, and `PipelineHooks.noop()` with real Scanner, OpenRewrite, Docker Test Runner, JGit Workspace, and AI Refactor Agent on `benchmark-repos/legacy-employee-crud`.
+## Next Week Entry Scope: Partner B Week 4 Completion -> Week 5 Self-Healing Loop
+- **Immediate Handoff (Partner B Week 4):**
+  - Partner A's `PartnerAPortsConfig` (`JavaParserCodeScanner`, `DockerTestRunner`, `OpenRewriteRunner`) and `ObjectProvider<PipelineHooks>` wiring are ready to merge via Partner A's Week 4 PR (`feat/sandbox-refactor-week4`).
+  - Partner B finishes `GitWorkspaceService` (`modernizer-git`) and `AiRefactorAgent` (`modernizer-refactor`), then plugs `aiRepair` into `PipelineHooks` to complete the shared Week 4 integration milestone on `benchmark-repos/legacy-employee-crud` (with Docker Desktop + Ollama running).
+- **Week 5 Entry Scope (After Partner B Completes Week 4):**
+  - **Partner A:** Run live containerized benchmarks + harden OpenRewrite/Docker edge cases across additional Java 8 / Spring Boot 2 benchmark repos without modifying `benchmark-repos/legacy-employee-crud`.
+  - **Partner B:** Complete the closed-loop `AI Refactor <-> Docker Test Runner` self-healing loop and implement the `AstIntegrityChecker` / `ReviewerAgent` guardrail (`@Test` and assertion count regression gates).
