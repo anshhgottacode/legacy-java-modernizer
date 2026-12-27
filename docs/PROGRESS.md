@@ -3,13 +3,13 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 4 — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Partner A merged on `main` (`7487895`); Partner B rebased & ready on `feat/git-airefactor-week4`**)
+- **Last Completed Week:** Week 4 — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Both partners merged on `main`: Partner A `7487895` (#5), Partner B `f5b4be8` (#6); Partner A live Docker + OpenRewrite checkpoint verified green**)
 - **Next Active Week:** **Week 5** — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Multi-Repo Benchmark Suite*
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 4 Status (`Partner A Merged on main (7487895)`; `Partner B Ready on feat/git-airefactor-week4`)
+## Week 4 Status (`Complete` — Both Partners Merged on `main`: #5 `7487895` & #6 `f5b4be8`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-sandbox` Container Runner & `javac` Error Parser:**
@@ -25,6 +25,7 @@
   - Updated `AgentsDefaultConfig` with `@Bean @ConditionalOnMissingBean(PipelineHooks.class) defaultPipelineHooks(...)` and `MigrationOrchestratorService` with an `@Autowired` 4-arg constructor accepting `ObjectProvider<PipelineHooks>`, verified by `PartnerAPortsWiringTest` (`2` offline passing, `1` gated live checkpoint test `-Dmodernizer.live.checkpoint=true`).
 - **Day 5 — Week 4 Partner A Checkpoint & Closeout:**
   - Verified full 8-module reactor `mvn clean test -B` (`0` failures/errors; live Docker/Ollama/OpenRewrite tests guarded cleanly by `Assumptions`) and documented `ADR-010` & `ADR-011`.
+  - Pre-Week-5 live verification (post-merge `f5b4be8`, Windows PowerShell with quoted `"-D..."` flags after `mvn clean install -DskipTests`): `mvn clean install -DskipTests` (`8/8 SUCCESS`, `10.6s`), `DockerImageManagerTest` (`2/2`, `0` skipped), `DockerTestRunnerTest` (`4/4`, `0` skipped, `62.5s`), `OpenRewriteRunnerTest` live (`5/5`, `0` skipped, `104.0s`), and `PartnerAPortsWiringTest` live checkpoint (`3/3`, `0` skipped, `186.2s`).
 
 ### Completed & Verified (Partner B)
 - **Day 1 — `modernizer-git` `GitWorkspaceService` Lifecycle:**
