@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -250,5 +252,165 @@ class MigrationOrchestratorServiceTest {
                 3
         );
         assertThrows(NullPointerException.class, () -> orchestrator.run(null));
+    }
+
+    @Test
+    void usesPhaseFirstComparisonSoCompileFixIsProgressAndCompileBreakIsRegression() {
+        TestRunResult compileFailTwo = new TestRunResult(
+                false, false, 0, 0, 500L,
+                List.of(
+                        new CompilerError("A.java", 1, 1, "err1"),
+                        new CompilerError("B.java", 2, 1, "err2")
+                ),
+                List.of()
+        );
+        TestRunResult compileFailOne = new TestRunResult(
+                false, false, 0, 0, 500L,
+                List.of(new CompilerError("A.java", 1, 1, "err1")),
+                List.of()
+        );
+        TestRunResult testFailThree = new TestRunResult(
+                true, false, 5, 3, 700L,
+                List.of(),
+                List.of(
+                        new TestFailure("T", "t1", "m1", "AssertionError"),
+                        new TestFailure("T", "t2", "m2", "AssertionError"),
+                        new TestFailure("T", "t3", "m3", "AssertionError")
+                )
+        );
+        TestRunResult testFailOne = new TestRunResult(
+                true, false, 5, 1, 700L,
+                List.of(),
+                List.of(new TestFailure("T", "t1", "m1", "AssertionError"))
+        );
+
+        assertFalse(MigrationOrchestratorService.isRegression(compileFailTwo, testFailThree));
+        assertTrue(MigrationOrchestratorService.isRegression(testFailThree, compileFailOne));
+        assertTrue(MigrationOrchestratorService.isRegression(compileFailOne, compileFailTwo));
+        assertFalse(MigrationOrchestratorService.isRegression(compileFailTwo, compileFailOne));
+        assertFalse(MigrationOrchestratorService.isRegression(compileFailTwo, compileFailTwo));
+        assertFalse(MigrationOrchestratorService.isRegression(testFailThree, testFailOne));
+        assertTrue(MigrationOrchestratorService.isRegression(testFailOne, testFailThree));
+    }
+
+    @Test
+    void rollsBackToPreStreakCheckpointAfterTwoConsecutiveRegressions() {
+        TestRunResult baselinePass = new TestRunResult(true, true, 5, 0, 1000L, List.of(), List.of());
+        TestRunResult err1 = compileFailWithErrors(1);
+        TestRunResult err2 = compileFailWithErrors(2);
+        TestRunResult err4 = compileFailWithErrors(4);
+
+        List<TestRunResult> scripted = List.of(baselinePass, err1, err2, err4);
+        List<Integer> calls = new ArrayList<>();
+        TestRunner runner = (repo, javaVersion) -> {
+            int idx = calls.size();
+            calls.add(javaVersion);
+            return scripted.get(idx);
+        };
+
+        AtomicReference<String> currentSha = new AtomicReference<>("sha-0");
+        AtomicReference<String> rolledBackTo = new AtomicReference<>();
+        AtomicBoolean reviewerCalled = new AtomicBoolean(false);
+        AtomicBoolean prCalled = new AtomicBoolean(false);
+
+        PipelineHooks hooks = new PipelineHooks(
+                (repo, plan) -> {},
+                (repo, plan, failure, attempt) -> currentSha.set("sha-" + attempt),
+                (repo, manifest, plan, result) -> {
+                    reviewerCalled.set(true);
+                    return new ReviewDecision(true, RiskLevel.LOW, List.of(), List.of());
+                },
+                (repo, plan, result, decision) -> {
+                    prCalled.set(true);
+                    return "should-not-happen";
+                },
+                repo -> Optional.of(currentSha.get()),
+                (repo, sha) -> rolledBackTo.set(sha)
+        );
+
+        MigrationOrchestratorService orchestrator = new MigrationOrchestratorService(
+                new MockCodeScanner(),
+                runner,
+                manifest -> samplePlan(),
+                hooks,
+                4
+        );
+
+        MigrationRunReport report = orchestrator.run(MOCK_REPO);
+
+        assertEquals(OrchestratorState.NEEDS_HUMAN_REVIEW, report.finalState());
+        assertEquals(2, report.repairAttempts());
+        assertTrue(report.rolledBack());
+        assertEquals("sha-0", rolledBackTo.get());
+        assertFalse(reviewerCalled.get());
+        assertFalse(prCalled.get());
+        assertEquals(
+                List.of(
+                        new RepairIterationMetric(0, false, 1, 0, false),
+                        new RepairIterationMetric(1, false, 2, 0, true),
+                        new RepairIterationMetric(2, false, 4, 0, true)
+                ),
+                report.repairHistory()
+        );
+    }
+
+    @Test
+    void resetsRegressionStreakWhenAttemptImproves() {
+        TestRunResult baselinePass = new TestRunResult(true, true, 5, 0, 1000L, List.of(), List.of());
+        TestRunResult err2 = compileFailWithErrors(2);
+        TestRunResult err3 = compileFailWithErrors(3);
+        TestRunResult err5 = compileFailWithErrors(5);
+
+        List<TestRunResult> scripted = List.of(baselinePass, err2, err3, err2, err5);
+        List<Integer> calls = new ArrayList<>();
+        TestRunner runner = (repo, javaVersion) -> {
+            int idx = calls.size();
+            calls.add(javaVersion);
+            return scripted.get(idx);
+        };
+
+        AtomicReference<String> currentSha = new AtomicReference<>("sha-0");
+        AtomicBoolean rollbackCalled = new AtomicBoolean(false);
+
+        PipelineHooks hooks = new PipelineHooks(
+                (repo, plan) -> {},
+                (repo, plan, failure, attempt) -> currentSha.set("sha-" + attempt),
+                (repo, manifest, plan, result) -> new ReviewDecision(true, RiskLevel.LOW, List.of(), List.of()),
+                (repo, plan, result, decision) -> "should-not-happen",
+                repo -> Optional.of(currentSha.get()),
+                (repo, sha) -> rollbackCalled.set(true)
+        );
+
+        MigrationOrchestratorService orchestrator = new MigrationOrchestratorService(
+                new MockCodeScanner(),
+                runner,
+                manifest -> samplePlan(),
+                hooks,
+                3
+        );
+
+        MigrationRunReport report = orchestrator.run(MOCK_REPO);
+
+        assertEquals(OrchestratorState.NEEDS_HUMAN_REVIEW, report.finalState());
+        assertEquals(3, report.repairAttempts());
+        assertFalse(report.rolledBack());
+        assertFalse(rollbackCalled.get());
+        assertEquals(
+                List.of(
+                        new RepairIterationMetric(0, false, 2, 0, false),
+                        new RepairIterationMetric(1, false, 3, 0, true),
+                        new RepairIterationMetric(2, false, 2, 0, false),
+                        new RepairIterationMetric(3, false, 5, 0, true)
+                ),
+                report.repairHistory()
+        );
+    }
+
+    private static TestRunResult compileFailWithErrors(int count) {
+        List<CompilerError> errors = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            errors.add(new CompilerError("File" + i + ".java", i, 1, "error " + i));
+        }
+        return new TestRunResult(false, false, 0, 0, 500L, errors, List.of());
     }
 }

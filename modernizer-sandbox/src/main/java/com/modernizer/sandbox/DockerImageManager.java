@@ -25,7 +25,8 @@ public final class DockerImageManager implements AutoCloseable {
     public static final List<String> REQUIRED_IMAGES = List.of(JDK_8_IMAGE, JDK_21_IMAGE);
 
     private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
-    private static final int READ_TIMEOUT_MILLIS = 120_000;
+    // Must exceed DockerTestRunner.DEFAULT_TIMEOUT (10 min) so long-lived waitContainer streams do not time out prematurely in OkHttp.
+    private static final int READ_TIMEOUT_MILLIS = 660_000;
     private static final long PULL_TIMEOUT_MINUTES = 10;
 
     private final DockerClient dockerClient;

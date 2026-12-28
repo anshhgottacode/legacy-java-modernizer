@@ -14,6 +14,7 @@ import com.modernizer.refactor.ai.AiRefactorAgent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -152,5 +153,104 @@ class AiRepairPipelineStepTest {
         assertTrue(Files.readString(workspace.resolve(SECURITY_PATH)).contains("SecurityFilterChain"));
         assertTrue(gitService.diffFromBaseline(workspace).contains("+    public SecurityFilterChain securityFilterChain"));
         assertEquals(List.of(SECURITY_PATH), gitService.changedFilesFromBaseline(workspace));
+    }
+
+    @Test
+    void handlesMalformedWindowsContainerAndRootPathsWithoutCrashing(@TempDir Path tempDir) throws Exception {
+        Path securityFile = tempDir.resolve(SECURITY_PATH);
+        Files.createDirectories(securityFile.getParent());
+        Files.writeString(securityFile, "class SecurityConfig {}");
+
+        AiRepairPipelineStep step = new AiRepairPipelineStep(
+                new AiRefactorAgent(ChatClient.builder(mock(ChatModel.class)), new ObjectMapper()),
+                new GitWorkspaceService()
+        );
+        MigrationPlan plan = new MigrationPlan(List.of(new MigrationStep(
+                1, "Migrate SecurityConfig", StepStrategy.AI_SEMANTIC_REFACTOR, "Use SecurityFilterChain", List.of(SECURITY_PATH)
+        )));
+
+        TestRunResult messyErrors = new TestRunResult(
+                false, false, 0, 0, 100L,
+                List.of(
+                        new CompilerError("/", 1, 1, "root path"),
+                        new CompilerError("/workspace/", 1, 1, "empty container path"),
+                        new CompilerError("C:/nonexistent/Missing.java", 2, 1, "missing file"),
+                        new CompilerError("/C:/other-root/" + SECURITY_PATH, 3, 1, "windows URI style path")
+                ),
+                List.of()
+        );
+
+        assertEquals(List.of(SECURITY_PATH), step.selectTargetFiles(tempDir, plan, messyErrors));
+    }
+
+    @Test
+    void defaultPipelineHooksWireGitCheckpointAndRollbackForGitWorkspaces(@TempDir Path tempDir) throws Exception {
+        Path sourceRepo = tempDir.resolve("source");
+        Files.createDirectories(sourceRepo);
+        Files.writeString(sourceRepo.resolve("App.java"), "class App { int v = 1; }\n");
+
+        GitWorkspaceService gitService = new GitWorkspaceService();
+        Path workspace = gitService.prepareWorkspace(sourceRepo, tempDir.resolve("ws"), GitWorkspaceService.DEFAULT_BRANCH);
+        Path nonGitDir = tempDir.resolve("plain");
+        Files.createDirectories(nonGitDir);
+
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withBean(ChatClient.Builder.class, () -> ChatClient.builder(mock(ChatModel.class)))
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withUserConfiguration(AgentsDefaultConfig.class, ModernizerPipelineConfig.class);
+
+        runner.run(ctx -> {
+            MigrationOrchestratorService.PipelineHooks hooks =
+                    ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
+
+            assertTrue(hooks.checkpoint().capture(nonGitDir).isEmpty());
+
+            String checkpointSha = hooks.checkpoint().capture(workspace).orElseThrow();
+            assertEquals(gitService.headCommitSha(workspace), checkpointSha);
+
+            Files.writeString(workspace.resolve("App.java"), "class App { BROKEN }\n");
+            Files.writeString(workspace.resolve("Stray.java"), "class Stray {}\n");
+            gitService.commitPhase(workspace, "refactor(ai): regressed attempt");
+
+            hooks.rollback().rollback(workspace, checkpointSha);
+
+            assertEquals(checkpointSha, gitService.headCommitSha(workspace));
+            assertEquals(
+                    "class App { int v = 1; }\n",
+                    Files.readString(workspace.resolve("App.java")).replace("\r\n", "\n")
+            );
+            assertTrue(Files.notExists(workspace.resolve("Stray.java")));
+        });
+    }
+
+    @Test
+    void prioritizesProductionClassFromSpringBeanFailureStackTraceOverTestClass(@TempDir Path tempDir) throws Exception {
+        Path securityFile = tempDir.resolve(SECURITY_PATH);
+        Path testFile = tempDir.resolve(TEST_PATH);
+        Files.createDirectories(securityFile.getParent());
+        Files.createDirectories(testFile.getParent());
+        Files.writeString(securityFile, "class SecurityConfig {}");
+        Files.writeString(testFile, "class EmployeeControllerTest {}");
+
+        AiRepairPipelineStep step = new AiRepairPipelineStep(
+                new AiRefactorAgent(ChatClient.builder(mock(ChatModel.class)), new ObjectMapper()),
+                new GitWorkspaceService()
+        );
+        MigrationPlan plan = new MigrationPlan(List.of(new MigrationStep(
+                1, "Migrate SecurityConfig", StepStrategy.AI_SEMANTIC_REFACTOR, "Fix SecurityConfig", List.of(SECURITY_PATH)
+        )));
+
+        TestRunResult beanInitFailure = new TestRunResult(
+                true, false, 5, 5, 100L,
+                List.of(),
+                List.of(new TestFailure(
+                        "com.legacy.employee.EmployeeControllerTest",
+                        "createEmployeeRejectsBlankEmail",
+                        "Error creating bean with name 'inMemoryAuthManager' defined in class path resource [com/legacy/employee/config/SecurityConfig.class]: Cannot pass null or empty values to constructor",
+                        "at com.legacy.employee.config.SecurityConfig.inMemoryAuthManager(SecurityConfig.java:26)"
+                ))
+        );
+
+        assertEquals(List.of(SECURITY_PATH), step.selectTargetFiles(tempDir, plan, beanInitFailure));
     }
 }

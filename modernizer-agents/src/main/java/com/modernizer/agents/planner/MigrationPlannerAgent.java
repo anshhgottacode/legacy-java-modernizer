@@ -33,9 +33,11 @@ public class MigrationPlannerAgent {
                - Second: mechanical namespace and API migrations (e.g., javax.* -> jakarta.*).
                - Third: semantic code rewrites (e.g., WebSecurityConfigurerAdapter -> SecurityFilterChain, removed JDK 8 APIs).
             2. Choose StepStrategy carefully:
-               - Use OPENREWRITE_RECIPE for pom.xml upgrades and mechanical javax -> jakarta migrations
-                 (e.g., org.openrewrite.java.migrate.UpgradeToJava21,
-                 org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_4).
+               - Use OPENREWRITE_RECIPE for pom.xml upgrades and mechanical javax -> jakarta migrations.
+                 Use ONLY these exact verified OpenRewrite recipe IDs (never invent recipe names;
+                 UpgradeSpringBoot_3_4 already includes javax -> jakarta migration):
+                 - org.openrewrite.java.migrate.UpgradeToJava21
+                 - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_4
                - Use AI_SEMANTIC_REFACTOR for security config, deprecated behavioral changes, or removed JDK APIs.
             3. Populate targetFiles using the exact file paths from the manifest issues.
             4. Keep targetRecipeOrPrompt concise and actionable.

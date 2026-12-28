@@ -19,7 +19,10 @@ final class MigrationCheatSheet {
     private static final String SECURITY_HINT = """
             - Spring Security 6: remove WebSecurityConfigurerAdapter; expose @Bean SecurityFilterChain securityFilterChain(HttpSecurity http)
               using lambda DSL: http.csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth.requestMatchers(...).permitAll().anyRequest().authenticated())
-              .httpBasic(Customizer.withDefaults()) and expose @Bean UserDetailsService (InMemoryUserDetailsManager) + PasswordEncoder.""";
+              .httpBasic(Customizer.withDefaults()) and expose @Bean UserDetailsService (InMemoryUserDetailsManager) + PasswordEncoder.
+            - Note: OpenRewrite may leave User.builder().username("...").build() WITHOUT .password(...) or .roles(...),
+              causing 'Cannot pass null or empty values to constructor' at startup or HTTP 401 in tests.
+              ALWAYS restore the exact original password and roles from the baseline diff (never invent a different password like 'admin123').""";
 
     private static final String JUNIT_HINT = """
             - JUnit 5: replace org.junit.Test / Assert / @RunWith(SpringRunner.class) with org.junit.jupiter.api.Test,
@@ -48,7 +51,8 @@ final class MigrationCheatSheet {
         List<String> hints = new ArrayList<>();
         hints.add(JAVAX_HINT);
 
-        if (containsAny(lower, "websecurityconfigureradapter", "antmatchers", "authorizerequests", "securityfilterchain", "httpsecurity")) {
+        if (containsAny(lower, "websecurityconfigureradapter", "antmatchers", "authorizerequests",
+                "securityfilterchain", "httpsecurity", "inmemoryuserdetailsmanager", "cannot pass null or empty values")) {
             hints.add(SECURITY_HINT);
         }
         if (containsAny(lower, "org.junit.", "@runwith", "springrunner", "junit.framework", "assert.")) {
