@@ -46,10 +46,17 @@ class DockerTestRunnerTest {
                     b.getVolume().getPath().equals(DockerTestRunner.CONTAINER_M2_REPO)
                             && b.getAccessMode() == AccessMode.rw));
 
-            assertEquals(List.of("mvn", "test", "-B"), runner.buildMavenCommand(repoDir));
+            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir));
 
             Files.writeString(repoDir.resolve("mvnw"), "#!/bin/sh\n");
-            assertEquals(List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B"), runner.buildMavenCommand(repoDir));
+            assertEquals(
+                    List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B -Dspring-javaformat.skip=true"),
+                    runner.buildMavenCommand(repoDir)
+            );
+
+            // Windows CRLF mvnw breaks Linux shebang execution; fall back to container mvn without mutating repo
+            Files.writeString(repoDir.resolve("mvnw"), "#!/bin/sh\r\n");
+            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir));
         }
     }
 

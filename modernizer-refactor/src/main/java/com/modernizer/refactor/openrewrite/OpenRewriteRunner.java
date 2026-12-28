@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 public final class OpenRewriteRunner {
 
     public static final String REWRITE_PLUGIN_GOAL = "org.openrewrite.maven:rewrite-maven-plugin:run";
+    public static final String REWRITE_PLUGIN_NO_FORK_GOAL = "org.openrewrite.maven:rewrite-maven-plugin:runNoFork";
     public static final String RECIPE_UPGRADE_TO_JAVA_21 = "org.openrewrite.java.migrate.UpgradeToJava21";
     public static final String RECIPE_UPGRADE_SPRING_BOOT_3_4 =
             "org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_4";
@@ -100,12 +101,13 @@ public final class OpenRewriteRunner {
 
         List<String> cleanRecipes = sanitizeRecipes(recipes);
         StringBuilder logBuffer = new StringBuilder();
-        InvocationRequest request = buildInvocationRequest(normalizedRepo, cleanRecipes, logBuffer);
+        InvocationRequest request = buildInvocationRequest(
+                normalizedRepo, cleanRecipes, REWRITE_PLUGIN_GOAL, logBuffer
+        );
 
         long startNanos = System.nanoTime();
         try {
             InvocationResult result = invoker.execute(request);
-            long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
             int exitCode = result.getExitCode();
             if (result.getExecutionException() != null) {
                 throw new IllegalStateException(
@@ -113,10 +115,35 @@ public final class OpenRewriteRunner {
                         result.getExecutionException()
                 );
             }
+            // Repos using JDK-8-only APIs (e.g. sun.misc.BASE64*, bundled javax.xml.bind) fail
+            // rewrite:run's forked compile on a JDK 21 host; retry with runNoFork so recipes still execute.
+            if (exitCode != 0 && isPreCompileFailure(logBuffer.toString())) {
+                logBuffer.append(System.lineSeparator())
+                        .append("[INFO] Retrying OpenRewrite with ")
+                        .append(REWRITE_PLUGIN_NO_FORK_GOAL)
+                        .append(" after pre-recipe compilation failure.")
+                        .append(System.lineSeparator());
+                InvocationRequest noForkRequest = buildInvocationRequest(
+                        normalizedRepo, cleanRecipes, REWRITE_PLUGIN_NO_FORK_GOAL, logBuffer
+                );
+                result = invoker.execute(noForkRequest);
+                exitCode = result.getExitCode();
+                if (result.getExecutionException() != null) {
+                    throw new IllegalStateException(
+                            "Maven Invoker execution failed for " + normalizedRepo,
+                            result.getExecutionException()
+                    );
+                }
+            }
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
             return new OpenRewriteResult(exitCode == 0, exitCode, cleanRecipes, durationMs, logBuffer.toString());
         } catch (MavenInvocationException ex) {
             throw new IllegalStateException("Failed to invoke OpenRewrite on " + normalizedRepo, ex);
         }
+    }
+
+    private static boolean isPreCompileFailure(String log) {
+        return log.contains("COMPILATION ERROR") && !log.contains("Running recipe(s)...");
     }
 
     static List<String> extractOpenRewriteRecipes(MigrationPlan plan) {
@@ -148,10 +175,19 @@ public final class OpenRewriteRunner {
     }
 
     InvocationRequest buildInvocationRequest(Path normalizedRepo, List<String> recipes, StringBuilder logBuffer) {
+        return buildInvocationRequest(normalizedRepo, recipes, REWRITE_PLUGIN_GOAL, logBuffer);
+    }
+
+    InvocationRequest buildInvocationRequest(
+            Path normalizedRepo,
+            List<String> recipes,
+            String goal,
+            StringBuilder logBuffer
+    ) {
         InvocationRequest request = new DefaultInvocationRequest();
         request.setBaseDirectory(normalizedRepo.toFile());
         request.setBatchMode(true);
-        request.addArg(REWRITE_PLUGIN_GOAL);
+        request.addArg(goal);
 
         Properties properties = new Properties();
         properties.setProperty("rewrite.activeRecipes", String.join(",", recipes));

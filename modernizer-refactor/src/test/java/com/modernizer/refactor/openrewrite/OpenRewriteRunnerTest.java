@@ -111,6 +111,50 @@ class OpenRewriteRunnerTest {
     }
 
     @Test
+    void fallsBackToRunNoForkWhenForkedPreCompileFails(@TempDir Path tempDir) throws IOException {
+        Files.writeString(tempDir.resolve("pom.xml"), "<project/>");
+        java.util.List<String> goalsInvoked = new java.util.ArrayList<>();
+
+        Invoker stubInvoker = new org.apache.maven.shared.invoker.DefaultInvoker() {
+            @Override
+            public InvocationResult execute(InvocationRequest request) {
+                goalsInvoked.addAll(request.getArgs());
+                boolean firstAttempt = goalsInvoked.size() == 1;
+                try {
+                    request.getOutputHandler(null).consumeLine(
+                            firstAttempt ? "[ERROR] COMPILATION ERROR :" : "[INFO] BUILD SUCCESS"
+                    );
+                } catch (IOException ex) {
+                    throw new IllegalStateException(ex);
+                }
+                int exit = firstAttempt ? 1 : 0;
+                return new InvocationResult() {
+                    @Override
+                    public CommandLineException getExecutionException() {
+                        return null;
+                    }
+
+                    @Override
+                    public int getExitCode() {
+                        return exit;
+                    }
+                };
+            }
+        };
+
+        OpenRewriteRunner runner = new OpenRewriteRunner(stubInvoker, Path.of("mvn"));
+        OpenRewriteResult result = runner.runDefaultRecipes(tempDir);
+
+        assertTrue(result.success());
+        assertEquals(0, result.exitCode());
+        assertEquals(
+                List.of(OpenRewriteRunner.REWRITE_PLUGIN_GOAL, OpenRewriteRunner.REWRITE_PLUGIN_NO_FORK_GOAL),
+                goalsInvoked
+        );
+        assertTrue(result.logOutput().contains(OpenRewriteRunner.REWRITE_PLUGIN_NO_FORK_GOAL));
+    }
+
+    @Test
     void resolvesMavenExecutableFromPathWhenHomeIsUnset(@TempDir Path tempDir) throws IOException {
         Path binDir = Files.createDirectory(tempDir.resolve("bin"));
         Path mvnCmd = Files.createFile(binDir.resolve("mvn.cmd"));
