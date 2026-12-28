@@ -66,10 +66,7 @@ public final class TestBaselineAnalyzer {
 
         @Override
         public void visit(MethodDeclaration n, FileCounts counts) {
-            boolean isTest = n.getAnnotations().stream()
-                    .map(ann -> ann.getNameAsString())
-                    .anyMatch(name -> name.equals("Test") || name.endsWith(".Test"));
-            if (isTest) {
+            if (isTestMethod(n)) {
                 counts.testMethods++;
             }
             super.visit(n, counts);
@@ -82,9 +79,15 @@ public final class TestBaselineAnalyzer {
             }
             super.visit(n, counts);
         }
+    }
 
-        private static boolean isAssertionCall(String methodName) {
-            return methodName.startsWith("assert") || "andExpect".equals(methodName);
-        }
+    static boolean isTestMethod(MethodDeclaration method) {
+        return method.getAnnotations().stream()
+                .map(ann -> ann.getNameAsString())
+                .anyMatch(name -> name.equals("Test") || name.endsWith(".Test"));
+    }
+
+    static boolean isAssertionCall(String methodName) {
+        return methodName.startsWith("assert") || "andExpect".equals(methodName);
     }
 }
