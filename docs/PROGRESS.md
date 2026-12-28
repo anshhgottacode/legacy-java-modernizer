@@ -3,13 +3,46 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 4 — *Deterministic Refactoring (`OpenRewrite`), Docker Verification, `JGit` Workspace & `AiRefactorAgent`* (**Partner A merged on `main` (`7487895`); Partner B rebased & ready on `feat/git-airefactor-week4`**)
-- **Next Active Week:** **Week 5** — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Multi-Repo Benchmark Suite*
+- **Last Completed Week:** Week 5 (Partner B) — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`)* (**Ready for PR on `feat/self-healing-loop-week5`**; Partner A's Week 5 Curated Benchmark Suite still pending)
+- **Next Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (once Partner A merges Week 5 benchmarks & Partner B merges `feat/self-healing-loop-week5`)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 4 Status (`Partner A Merged on main (7487895)`; `Partner B Ready on feat/git-airefactor-week4`)
+## Week 5 Status (`Partner B Complete on feat/self-healing-loop-week5`; `Partner A Pending`)
+
+### Completed & Verified (Partner B)
+- **Day 1 — `modernizer-git` Hard Rollback & Docker/Ollama Verification:**
+  - Verified live Docker Engine (`29.10.1`, pulled `maven:3.9-eclipse-temurin-8` and `maven:3.9-eclipse-temurin-21`) and Ollama (`qwen2.5-coder:7b`).
+  - Added `GitWorkspaceService.resetToCommit(Path, String)` executing `ResetType.HARD` + `git.clean().setCleanDirectories(true).setForce(true)` and returning the resolved full SHA-1 (`GitWorkspaceServiceTest` rollback & invalid-revision tests passing; normalized `\r\n` → `\n` for Windows `core.autocrlf=true`).
+  - Surfaced `SocketTimeoutException` in Partner A's `DockerImageManager.READ_TIMEOUT_MILLIS` (`120_000` ms < `DockerTestRunner.DEFAULT_TIMEOUT` 10 min).
+- **Day 2 — `modernizer-sandbox` Timeout Fix, Loop Telemetry & Regression Rollback:**
+  - Raised `DockerImageManager.READ_TIMEOUT_MILLIS` from `120_000` → `660_000` ms (flag for Partner A in PR summary).
+  - Added `com.modernizer.agents.orchestrator.RepairIterationMetric(attempt, compiled, compilerErrorCount, failedTestCount, regressed)` and extended `MigrationRunReport` with `repairHistory` + `rolledBack` (preserving the 9-arg convenience constructor).
+  - Updated `MigrationOrchestratorService` with `DEFAULT_MAX_CONSECUTIVE_REGRESSIONS = 2`, phase-first `isRegression(...)` (`!compiled -> compiled` is progress; `compiled -> !compiled` is regression), `CheckpointStep` / `RollbackStep` hooks (preserving the 4-arg `PipelineHooks` constructor), pre-streak checkpoint rollback, and `NEEDS_HUMAN_REVIEW` escalation.
+  - Re-ran live checkpoint `PartnerAPortsWiringTest#runsLivePartnerACheckpointOnIsolatedBenchmarkRepoWhenDockerAndOpenRewriteEnabled` (`-Dmodernizer.live.checkpoint=true`): **PASS** (`1/1`, `158.8s`).
+- **Day 3 — Spring DI Rollback Wiring & `AiRepairPipelineStep` Path Hardening:**
+  - Wired `checkpoint` (`headCommitSha`) and `rollback` (`resetToCommit`) in `AgentsDefaultConfig.defaultPipelineHooks(...)` guarded by `.git` presence.
+  - Hardened `AiRepairPipelineStep.resolveRepoRelativeFile(...)` against `/C:/...` Windows URI-style paths, root/empty `/workspace/` paths, and `InvalidPathException` (`AiRepairPipelineStepTest`: passing).
+- **Day 4 — Live End-to-End Self-Healing Checkpoint & Real-Bug Hardening:**
+  - Added gated `SelfHealingLoopLiveTest` (`-Dmodernizer.live.week5=true`) running the full real stack (`PartnerAPortsConfig` + `AgentsDefaultConfig` + `ModernizerPipelineConfig` + `MigrationPlannerAgent` + `MigrationOrchestratorService`) on an isolated snapshot of `benchmark-repos/legacy-employee-crud`.
+  - Tightened `MigrationPlannerAgent` prompt to restrict OpenRewrite recipe IDs to verified defaults (`UpgradeToJava21`, `UpgradeSpringBoot_3_4`) and added a defense-in-depth `Recipe(s) not found:` fallback to `runDefaultRecipes(repo)` in `AgentsDefaultConfig`.
+  - Excluded `target/` build artifacts via `.git/info/exclude` inside `GitWorkspaceService.prepareWorkspace(...)` and added `diffFromBaseline(Path, String)` using JGit `PathFilter`.
+  - Updated `AiRepairPipelineStep` to prioritize production classes named in `TestFailure` stack traces/messages (e.g., `SecurityConfig.class`) over innocent test classes, and inject per-file baseline diff context (capped at 2500 chars) so silent OpenRewrite drops (e.g., dropped `User.builder().password(...)`) are visible to the LLM.
+  - Removed the hardcoded `"admin123"` example from `MigrationCheatSheet` and added concise stage `log.info(...)` progress logging to `MigrationOrchestratorService`.
+  - Live `SelfHealingLoopLiveTest` **PASS** (`1/1`, `17m43s`): clean diff (zero `target/` files), OpenRewrite upgraded `2.7.18 → 3.4.13` / `1.8 → 21` / `javax → jakarta` / JUnit 4 → 5, `qwen2.5-coder:7b` recovered `"password"` from baseline diff on attempt 1 (introducing an extra `)` typo that plateaued at `2` identical `CompilerError`s), and the orchestrator safely escalated to `NEEDS_HUMAN_REVIEW` after `3` attempts without mutating `benchmark-repos/`.
+- **Day 5 — Week 5 Partner B Closeout:**
+  - Full 8-module reactor `mvn clean test -B`: **`BUILD SUCCESS`** (`11m02s`, `0` failures, `0` errors; `core`: `7/7`, `scanner`: `17/17`, `sandbox`: `12/12` incl. live Docker, `refactor`: `9` run / `1` gated live skipped, `git`: `11/11`, `agents`: `32` run / `2` gated live skipped incl. live Ollama tests passing, `cli`: `0`).
+  - Documented `ADR-013` in `docs/ARCHITECTURE_DECISIONS.md`.
+
+### Handoff Notes for Partner A & Week 6
+- **1-line edit in Partner A's module:** `DockerImageManager.READ_TIMEOUT_MILLIS` was raised from `120_000` to `660_000` ms so `waitContainerCmd` does not time out before `DockerTestRunner.DEFAULT_TIMEOUT` (10 min).
+- **Suggested Partner A fix (`CompilerErrorLogParser`):** Deduplicate identical `(filePath, lineNumber, columnNumber, message)` entries — Maven echoed `line 26, col 149: ';' expected` twice in the live run.
+- **Week 6 motivation observed live:** `qwen2.5-coder:7b` drifted `.roles("ADMIN")` → `.roles("USER")` during `SecurityConfig.java` repair — ideal test case for Week 6's `ReviewerAgent` semantic diff review!
+
+---
+
+## Week 4 Status (`Complete` — Merged on `main`: PR #5 `7487895` & PR #6 `f5b4be8`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-sandbox` Container Runner & `javac` Error Parser:**
@@ -108,12 +141,12 @@
 
 ---
 
-## Next Week Entry Scope: Week 5 — The Self-Healing Loop & Curated Benchmark Suite
-- **Immediate Week 5 Kickoff Check (with Docker Desktop + Ollama running):**
-  - Run the live integrated Week 4/5 smoke test across `PartnerAPortsConfig` + `AgentsDefaultConfig` + `ModernizerPipelineConfig` on an isolated `GitWorkspaceService` snapshot of `benchmark-repos/legacy-employee-crud` (`DockerTestRunner` + `OpenRewriteRunner` + `AiRefactorAgent` + `GitWorkspaceService`).
-- **Partner A Focus (Week 5 Benchmark Suite & Sandbox Hardening):**
-  - Expand `benchmark-repos/` to 4 varied Java 8 / Spring Boot 2.x repos (CRUD, Spring Security 5, Removed JDK 8 APIs + JUnit 4, and a real OSS legacy repo such as PetClinic) without modifying `benchmark-repos/legacy-employee-crud`.
-  - Harden `OpenRewriteRunner` / `DockerTestRunner` against real-world multi-module or wrapper-based benchmark edge cases.
-- **Partner B Focus (Week 5 Self-Healing Loop Hardening):**
-  - Tune the `TEST_LOOP` in `MigrationOrchestratorService` + `AiRepairPipelineStep` against real `DockerTestRunner` + `OpenRewriteRunner` output across the 4 benchmark repos.
-  - Track `(compilerErrorCount, failedTestCount)` per iteration and implement regression rollback via `GitWorkspaceService` (roll back to the previous commit and transition to `NEEDS_HUMAN_REVIEW` if error counts increase for 2 consecutive tries).
+## Next Week Entry Scope: Week 6 — Reviewer Agent & Anti-Cheating Guardrails
+- **Remaining Week 5 Dependency (Partner A):**
+  - Merge the 3 additional benchmark repos in `benchmark-repos/` (Spring Security 5, Removed JDK 8 APIs + JUnit 4, and an OSS legacy repo such as Spring PetClinic) without modifying `benchmark-repos/legacy-employee-crud`. Re-run `SelfHealingLoopLiveTest` against them as they land.
+- **Partner A Focus (Week 6 — `AstIntegrityChecker` in `modernizer-scanner`):**
+  - Compare post-migration `src/test/java` AST against `MigrationManifest.baselineTestCount` and `assertionsPerTestFile`; flag deleted `@Test` methods, added `@Disabled`/`@Ignore`, or dropped assertions.
+  - Optional follow-up: deduplicate repeated `CompilerError` entries in `CompilerErrorLogParser`.
+- **Partner B Focus (Week 6 — `ReviewerAgent` in `modernizer-agents`):**
+  - Hard deterministic rules (reject with `RiskLevel.HIGH` on removed/disabled tests or assertion drops; flag out-of-plan file edits using `GitWorkspaceService.changedFilesFromBaseline`).
+  - LLM semantic review of security/config/persistence diffs via `GitWorkspaceService.diffFromBaseline` (catching drifts like `permitAll()` openings or `ADMIN` → `USER` role downgrades), wired into `PipelineHooks.reviewer` to return `ReviewDecision`.
