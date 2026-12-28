@@ -34,6 +34,7 @@ public final class DockerTestRunner implements TestRunner, AutoCloseable {
     static final String CONTAINER_WORKSPACE = "/workspace";
     static final String CONTAINER_M2_REPO = "/root/.m2/repository";
     static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(10);
+    private static final String SKIP_JAVAFORMAT_FLAG = "-Dspring-javaformat.skip=true";
     private static final long LOG_FLUSH_TIMEOUT_SECONDS = 10;
 
     private final DockerImageManager imageManager;
@@ -139,10 +140,25 @@ public final class DockerTestRunner implements TestRunner, AutoCloseable {
     }
 
     List<String> buildMavenCommand(Path normalizedRepo) {
-        if (Files.isRegularFile(normalizedRepo.resolve("mvnw"))) {
-            return List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B");
+        Path mvnw = normalizedRepo.resolve("mvnw");
+        if (Files.isRegularFile(mvnw) && !containsCarriageReturn(mvnw)) {
+            return List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B " + SKIP_JAVAFORMAT_FLAG);
         }
-        return List.of("mvn", "test", "-B");
+        return List.of("mvn", "test", "-B", SKIP_JAVAFORMAT_FLAG);
+    }
+
+    private static boolean containsCarriageReturn(Path file) {
+        try {
+            byte[] bytes = Files.readAllBytes(file);
+            for (byte b : bytes) {
+                if (b == '\r') {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException ex) {
+            return true;
+        }
     }
 
     TestRunResult buildResult(Path normalizedRepo, int exitCode, String mavenLog, long durationMs) {

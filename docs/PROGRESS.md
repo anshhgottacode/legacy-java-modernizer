@@ -3,13 +3,42 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 5 (Partner B) — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`)* (**Ready for PR on `feat/self-healing-loop-week5`**; Partner A's Week 5 Curated Benchmark Suite still pending)
-- **Next Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (once Partner A merges Week 5 benchmarks & Partner B merges `feat/self-healing-loop-week5`)
+- **Last Completed Week:** Week 5 — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Curated 4-Repo Benchmark Suite* (**Both partners complete: Partner A merged on `main`, Partner B merging via `feat/self-healing-loop-week5`**)
+- **Next Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (`ReviewerAgent` + `AstIntegrityChecker`)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 5 Status (`Partner B Complete on feat/self-healing-loop-week5`; `Partner A Pending`)
+## Week 5 Status (`Complete` — Both Partners Merged / Merging into `main`)
+
+### Completed & Verified (Partner A)
+- **Day 1 — Environment Check & Benchmark #2 (`legacy-security-portal`):**
+  - Verified live Docker `29.10.2` and Ollama `qwen2.5-coder:7b` on `feat/benchmarks-week5`.
+  - Created `benchmark-repos/legacy-security-portal/` (9 files: Java `1.8`, Spring Boot `2.7.18`, `WebSecurityConfigurerAdapter`, `GlobalMethodSecurityConfiguration`, `@EnableGlobalMethodSecurity`, `javax.servlet.Filter`, `javax.validation`, 7 JUnit 4 + MockMvc behavioral tests).
+  - Verified JDK 8 baseline in Docker (`7/7` passed, `54.6s`); OpenRewrite (`rewrite:6.46.1:run`) succeeded (6 files edited) and compiled on JDK 21, then failed at runtime (`7/7` errors: `IllegalArgumentException: EnableGlobalMethodSecurity is required` from `MethodSecurityConfig`).
+- **Day 2 — Benchmark #3 (`legacy-jdk8-apis`):**
+  - Created `benchmark-repos/legacy-jdk8-apis/` (8 files: Java `1.8`, Spring Boot `2.7.18`, `sun.misc.BASE64Encoder`/`BASE64Decoder`, bundled `javax.xml.bind.*`, 5 JUnit 4 tests).
+  - Verified JDK 8 baseline in Docker (`5/5` passed, `35.7s`); exposed host-JDK-21 `rewrite:run` pre-compile failure before recipes could execute.
+- **Day 3 — Benchmark #4 (Vendored `spring-petclinic` `2.7.3`):**
+  - Vendored pinned `spring-projects/spring-petclinic` commit `276880e` (`108` files, Java `1.8`, Spring Boot `2.7.3`, **no nested `.git`**) into `benchmark-repos/spring-petclinic/` (`ADR-013`).
+  - Uncovered Windows CRLF `mvnw` failure in Linux Docker (`sh: 1: ./mvnw: not found`, exit `127`) and `spring-javaformat-maven-plugin:0.0.31` bytecode skew (`55.0` vs `52.0`) on JDK 8 + post-OpenRewrite formatting block on 34 files on JDK 21.
+  - Verified JDK 8 baseline in Docker with LF `mvnw` + `-Dspring-javaformat.skip=true` (`Tests run: 41, Failures: 0, Errors: 0, Skipped: 1`, `BUILD SUCCESS`).
+- **Day 4 — Evidence-Driven Hardening & Regression Tests (`ADR-013`):**
+  - `modernizer-scanner`: Updated `TestBaselineAnalyzer` to count MockMvc `andExpect` calls alongside `assert*` (`TestBaselineAnalyzerTest`, `JavaParserCodeScannerTest`, `PartnerAPortsWiringTest` updated; `EmployeeControllerTest`: `3 → 10`, `PortalSecurityTest`: `0 → 12`, PetClinic: `31 → 114`).
+  - `modernizer-sandbox`: Updated `DockerTestRunner` to detect `\r` in `mvnw` and fall back to container `mvn` without mutating the repo, and pass `-Dspring-javaformat.skip=true` (`DockerTestRunnerTest` updated).
+  - `modernizer-refactor`: Updated `OpenRewriteRunner` to keep `rewrite:run` primary and retry `rewrite:runNoFork` only when `exitCode != 0 && log.contains("COMPILATION ERROR") && !log.contains("Running recipe(s)...")` (`OpenRewriteRunnerTest` live verified `6/6`, `0` skipped, `33.8s`).
+  - Verified full 8-module reactor `mvn test -B` on Day 4 with live Docker & Ollama: **`BUILD SUCCESS` (`80` tests run, `0` failures, `0` errors, `2` flag-gated skips)**.
+- **Day 5 — Post-Hardening Benchmark Matrix & Closeout:**
+  - Re-scanned all 4 benchmarks via `ScannerReportCli`, verified `OpenRewriteRunnerTest` live (`6/6`, `0` skipped), and verified post-`runNoFork` JDK 21 compile failure signatures on `legacy-jdk8-apis` (`package jakarta.xml.bind does not exist` + `sun.misc.BASE64*`).
+  - *(Note: Docker Desktop was stopped after a server restart on Day 5; re-run `DockerTestRunnerTest` & `PartnerAPortsWiringTest` live once Docker Desktop is started if desired before merging.)*
+
+### 4-Repo Benchmark Matrix
+| Benchmark | Java / Boot | Issues (`ScannerReportCli`) | Baseline Tests (JDK 8 Docker) | Assertions (post-hardening) | Post-OpenRewrite JDK 21 Signature |
+|---|---|---|---:|---:|---|
+| `legacy-employee-crud` *(unmodified)* | `1.8` / `2.7.18` | `13` (`POM=2, JAVAX=10, SEC5=1`) | `5/5` pass | `10` *(was `3`)* | Semantic `SecurityConfig` / JUnit issues |
+| `legacy-security-portal` | `1.8` / `2.7.18` | `13` (`POM=2, JAVAX=8, SEC5=3`) | `7/7` pass | `12` *(was `0`)* | Compiles, fails runtime (`EnableGlobalMethodSecurity is required`, `7/7` errors) |
+| `legacy-jdk8-apis` | `1.8` / `2.7.18` | `12` (`POM=2, JDK8=10`) | `5/5` pass | `10` | `runNoFork` upgrades POM/JAXB/JUnit; JDK 21 fails compile (`jakarta.xml.bind` missing dep + `sun.misc.BASE64*`) |
+| `spring-petclinic` (`276880e`) | `1.8` / `2.7.3` | `52` (`POM=2, JAVAX=47, JDK8=3`) | `41` (`1` skipped) pass *(`-Dspring-javaformat.skip=true`)* | `114` *(was `31`)* | `rewrite:run` edits 24 files; ready for Partner B loop with `-Dspring-javaformat.skip=true` |
 
 ### Completed & Verified (Partner B)
 - **Day 1 — `modernizer-git` Hard Rollback & Docker/Ollama Verification:**
@@ -17,7 +46,7 @@
   - Added `GitWorkspaceService.resetToCommit(Path, String)` executing `ResetType.HARD` + `git.clean().setCleanDirectories(true).setForce(true)` and returning the resolved full SHA-1 (`GitWorkspaceServiceTest` rollback & invalid-revision tests passing; normalized `\r\n` → `\n` for Windows `core.autocrlf=true`).
   - Surfaced `SocketTimeoutException` in Partner A's `DockerImageManager.READ_TIMEOUT_MILLIS` (`120_000` ms < `DockerTestRunner.DEFAULT_TIMEOUT` 10 min).
 - **Day 2 — `modernizer-sandbox` Timeout Fix, Loop Telemetry & Regression Rollback:**
-  - Raised `DockerImageManager.READ_TIMEOUT_MILLIS` from `120_000` → `660_000` ms (flag for Partner A in PR summary).
+  - Raised `DockerImageManager.READ_TIMEOUT_MILLIS` from `120_000` → `660_000` ms (flagged for Partner A).
   - Added `com.modernizer.agents.orchestrator.RepairIterationMetric(attempt, compiled, compilerErrorCount, failedTestCount, regressed)` and extended `MigrationRunReport` with `repairHistory` + `rolledBack` (preserving the 9-arg convenience constructor).
   - Updated `MigrationOrchestratorService` with `DEFAULT_MAX_CONSECUTIVE_REGRESSIONS = 2`, phase-first `isRegression(...)` (`!compiled -> compiled` is progress; `compiled -> !compiled` is regression), `CheckpointStep` / `RollbackStep` hooks (preserving the 4-arg `PipelineHooks` constructor), pre-streak checkpoint rollback, and `NEEDS_HUMAN_REVIEW` escalation.
   - Re-ran live checkpoint `PartnerAPortsWiringTest#runsLivePartnerACheckpointOnIsolatedBenchmarkRepoWhenDockerAndOpenRewriteEnabled` (`-Dmodernizer.live.checkpoint=true`): **PASS** (`1/1`, `158.8s`).
@@ -33,16 +62,16 @@
   - Live `SelfHealingLoopLiveTest` **PASS** (`1/1`, `17m43s`): clean diff (zero `target/` files), OpenRewrite upgraded `2.7.18 → 3.4.13` / `1.8 → 21` / `javax → jakarta` / JUnit 4 → 5, `qwen2.5-coder:7b` recovered `"password"` from baseline diff on attempt 1 (introducing an extra `)` typo that plateaued at `2` identical `CompilerError`s), and the orchestrator safely escalated to `NEEDS_HUMAN_REVIEW` after `3` attempts without mutating `benchmark-repos/`.
 - **Day 5 — Week 5 Partner B Closeout:**
   - Full 8-module reactor `mvn clean test -B`: **`BUILD SUCCESS`** (`11m02s`, `0` failures, `0` errors; `core`: `7/7`, `scanner`: `17/17`, `sandbox`: `12/12` incl. live Docker, `refactor`: `9` run / `1` gated live skipped, `git`: `11/11`, `agents`: `32` run / `2` gated live skipped incl. live Ollama tests passing, `cli`: `0`).
-  - Documented `ADR-013` in `docs/ARCHITECTURE_DECISIONS.md`.
+  - Documented self-healing rollback/telemetry trade-offs in `docs/ARCHITECTURE_DECISIONS.md` *(renumber Partner B's entry to `ADR-014` if `ADR-013` collided with Partner A's benchmark/hardening entry)*.
 
-### Handoff Notes for Partner A & Week 6
-- **1-line edit in Partner A's module:** `DockerImageManager.READ_TIMEOUT_MILLIS` was raised from `120_000` to `660_000` ms so `waitContainerCmd` does not time out before `DockerTestRunner.DEFAULT_TIMEOUT` (10 min).
-- **Suggested Partner A fix (`CompilerErrorLogParser`):** Deduplicate identical `(filePath, lineNumber, columnNumber, message)` entries — Maven echoed `line 26, col 149: ';' expected` twice in the live run.
+### Handoff Notes for Week 6
+- **Already integrated from Partner B:** `DockerImageManager.READ_TIMEOUT_MILLIS` raised from `120_000` → `660_000` ms so `waitContainerCmd` does not time out before `DockerTestRunner.DEFAULT_TIMEOUT` (10 min).
+- **Optional Partner A follow-up (`CompilerErrorLogParser`):** Deduplicate identical `(filePath, lineNumber, columnNumber, message)` entries — Maven echoed `line 26, col 149: ';' expected` twice in the live run.
 - **Week 6 motivation observed live:** `qwen2.5-coder:7b` drifted `.roles("ADMIN")` → `.roles("USER")` during `SecurityConfig.java` repair — ideal test case for Week 6's `ReviewerAgent` semantic diff review!
 
 ---
 
-## Week 4 Status (`Complete` — Merged on `main`: PR #5 `7487895` & PR #6 `f5b4be8`)
+## Week 4 Status (`Complete` — Both Partners Merged on `main`: #5 `7487895` & #6 `f5b4be8`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-sandbox` Container Runner & `javac` Error Parser:**
@@ -58,6 +87,7 @@
   - Updated `AgentsDefaultConfig` with `@Bean @ConditionalOnMissingBean(PipelineHooks.class) defaultPipelineHooks(...)` and `MigrationOrchestratorService` with an `@Autowired` 4-arg constructor accepting `ObjectProvider<PipelineHooks>`, verified by `PartnerAPortsWiringTest` (`2` offline passing, `1` gated live checkpoint test `-Dmodernizer.live.checkpoint=true`).
 - **Day 5 — Week 4 Partner A Checkpoint & Closeout:**
   - Verified full 8-module reactor `mvn clean test -B` (`0` failures/errors; live Docker/Ollama/OpenRewrite tests guarded cleanly by `Assumptions`) and documented `ADR-010` & `ADR-011`.
+  - Pre-Week-5 live verification (post-merge `f5b4be8`, Windows PowerShell with quoted `"-D..."` flags after `mvn clean install -DskipTests`): `mvn clean install -DskipTests` (`8/8 SUCCESS`, `10.6s`), `DockerImageManagerTest` (`2/2`, `0` skipped), `DockerTestRunnerTest` (`4/4`, `0` skipped, `62.5s`), `OpenRewriteRunnerTest` live (`5/5`, `0` skipped, `104.0s`), and `PartnerAPortsWiringTest` live checkpoint (`3/3`, `0` skipped, `186.2s`).
 
 ### Completed & Verified (Partner B)
 - **Day 1 — `modernizer-git` `GitWorkspaceService` Lifecycle:**
@@ -142,10 +172,10 @@
 ---
 
 ## Next Week Entry Scope: Week 6 — Reviewer Agent & Anti-Cheating Guardrails
-- **Remaining Week 5 Dependency (Partner A):**
-  - Merge the 3 additional benchmark repos in `benchmark-repos/` (Spring Security 5, Removed JDK 8 APIs + JUnit 4, and an OSS legacy repo such as Spring PetClinic) without modifying `benchmark-repos/legacy-employee-crud`. Re-run `SelfHealingLoopLiveTest` against them as they land.
+- **Follow-up Verification (Optional at Week 6 start):**
+  - Re-run `SelfHealingLoopLiveTest` against the 3 new benchmarks (`legacy-security-portal`, `legacy-jdk8-apis`, `spring-petclinic`) now that all 4 repos are on `main`.
 - **Partner A Focus (Week 6 — `AstIntegrityChecker` in `modernizer-scanner`):**
-  - Compare post-migration `src/test/java` AST against `MigrationManifest.baselineTestCount` and `assertionsPerTestFile`; flag deleted `@Test` methods, added `@Disabled`/`@Ignore`, or dropped assertions.
+  - Compare post-migration `src/test/java` AST against `MigrationManifest.baselineTestCount` and `assertionsPerTestFile` (now accurately tracking both `assert*` and MockMvc `andExpect` calls from `ADR-013`); flag deleted `@Test` methods, added `@Disabled`/`@Ignore`, or dropped assertions.
   - Optional follow-up: deduplicate repeated `CompilerError` entries in `CompilerErrorLogParser`.
 - **Partner B Focus (Week 6 — `ReviewerAgent` in `modernizer-agents`):**
   - Hard deterministic rules (reject with `RiskLevel.HIGH` on removed/disabled tests or assertion drops; flag out-of-plan file edits using `GitWorkspaceService.changedFilesFromBaseline`).

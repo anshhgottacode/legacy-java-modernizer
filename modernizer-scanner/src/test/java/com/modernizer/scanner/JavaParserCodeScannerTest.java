@@ -31,7 +31,7 @@ class JavaParserCodeScannerTest {
         assertEquals("2.7.18", manifest.currentSpringBootVersion());
         assertEquals(5, manifest.baselineTestCount());
         assertEquals(
-                Map.of("src/test/java/com/legacy/employee/EmployeeControllerTest.java", 3),
+                Map.of("src/test/java/com/legacy/employee/EmployeeControllerTest.java", 10),
                 manifest.assertionsPerTestFile()
         );
         // 2 POM issues + 10 javax.* issues + 1 WebSecurityConfigurerAdapter issue
@@ -105,7 +105,7 @@ class JavaParserCodeScannerTest {
         assertEquals("2.7.18", root.get("currentSpringBootVersion").asText());
         assertEquals(5, root.get("baselineTestCount").asInt());
         assertEquals(13, root.get("issues").size());
-        assertEquals(3, root.get("assertionsPerTestFile")
+        assertEquals(10, root.get("assertionsPerTestFile")
                 .get("src/test/java/com/legacy/employee/EmployeeControllerTest.java")
                 .asInt());
     }

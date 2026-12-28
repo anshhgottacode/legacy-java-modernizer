@@ -21,7 +21,7 @@ class TestBaselineAnalyzerTest {
 
         assertEquals(5, result.totalTestCount());
         assertEquals(
-                Map.of("src/test/java/com/legacy/employee/EmployeeControllerTest.java", 3),
+                Map.of("src/test/java/com/legacy/employee/EmployeeControllerTest.java", 10),
                 result.assertionsPerTestFile()
         );
     }
@@ -76,6 +76,19 @@ class TestBaselineAnalyzerTest {
 
         assertEquals(0, result.totalTestCount());
         assertTrue(result.assertionsPerTestFile().isEmpty());
+    }
+
+    @Test
+    void countsMockMvcAndExpectAssertionsInSecurityBenchmarkRepo() {
+        Path securityRepo = Path.of("benchmark-repos/legacy-security-portal");
+        if (!Files.isDirectory(securityRepo)) {
+            securityRepo = Path.of("../benchmark-repos/legacy-security-portal");
+        }
+
+        TestBaselineAnalyzer.TestBaselineResult result = analyzer.analyze(securityRepo);
+
+        assertEquals(7, result.totalTestCount());
+        assertEquals(12, result.assertionsPerTestFile().get("src/test/java/com/legacy/security/PortalSecurityTest.java"));
     }
 
     private static Path resolveBenchmarkRepo() {

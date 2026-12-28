@@ -77,10 +77,14 @@ public final class TestBaselineAnalyzer {
 
         @Override
         public void visit(MethodCallExpr n, FileCounts counts) {
-            if (n.getNameAsString().startsWith("assert")) {
+            if (isAssertionCall(n.getNameAsString())) {
                 counts.assertCalls++;
             }
             super.visit(n, counts);
+        }
+
+        private static boolean isAssertionCall(String methodName) {
+            return methodName.startsWith("assert") || "andExpect".equals(methodName);
         }
     }
 }
