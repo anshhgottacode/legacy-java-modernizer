@@ -1,6 +1,7 @@
 package com.modernizer.git;
 
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
@@ -14,6 +15,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
+import org.eclipse.jgit.treewalk.filter.PathFilter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -68,7 +70,9 @@ public class GitWorkspaceService {
         Path normalizedTarget = prepareEmptyTargetDir(targetDir);
 
         if (Files.isDirectory(normalizedSource.resolve(".git"))) {
-            return cloneIntoTarget(normalizedSource.toUri().toString(), normalizedTarget, validatedBranch);
+            Path cloned = cloneIntoTarget(normalizedSource.toUri().toString(), normalizedTarget, validatedBranch);
+            excludeBuildArtifacts(cloned);
+            return cloned;
         }
 
         copyDirectory(normalizedSource, normalizedTarget);
@@ -76,6 +80,7 @@ public class GitWorkspaceService {
                 .setDirectory(normalizedTarget.toFile())
                 .setInitialBranch(BASELINE_BRANCH)
                 .call()) {
+            excludeBuildArtifacts(normalizedTarget);
             stageAllAndCommit(git, BASELINE_COMMIT_MESSAGE);
             checkoutOrCreateBranch(git, validatedBranch);
             return normalizedTarget;
@@ -146,6 +151,33 @@ public class GitWorkspaceService {
     }
 
     /**
+     * Hard-resets {@code HEAD}, index, and working tree to {@code revision} (commit SHA, branch, or ref)
+     * and removes untracked files/directories created after that commit.
+     *
+     * @return the resolved full SHA-1 of the commit rolled back to
+     */
+    public String resetToCommit(Path workspaceDir, String revision) {
+        Path normalizedWorkspace = requireWorkspaceDir(workspaceDir);
+        String validatedRevision = requireNonBlank(revision, "revision");
+
+        try (Git git = Git.open(normalizedWorkspace.toFile())) {
+            ObjectId targetId = resolveObjectId(git.getRepository(), validatedRevision);
+            git.reset()
+                    .setMode(ResetCommand.ResetType.HARD)
+                    .setRef(targetId.getName())
+                    .call();
+            git.clean()
+                    .setCleanDirectories(true)
+                    .setForce(true)
+                    .call();
+            return targetId.getName();
+        } catch (GitAPIException | IOException e) {
+            throw new GitWorkspaceException(
+                    "Failed to reset workspace " + normalizedWorkspace + " to " + validatedRevision, e);
+        }
+    }
+
+    /**
      * Generates a unified diff of uncommitted working-tree changes against {@code HEAD}.
      */
     public String diffWorkingTree(Path workspaceDir) {
@@ -191,6 +223,14 @@ public class GitWorkspaceService {
      * Generates a unified diff from the workspace's baseline branch/commit to {@code HEAD}.
      */
     public String diffFromBaseline(Path workspaceDir) {
+        return diffFromBaseline(workspaceDir, null);
+    }
+
+    /**
+     * Generates a unified diff from the workspace's baseline branch/commit to {@code HEAD},
+     * optionally restricted to a single repository-relative path.
+     */
+    public String diffFromBaseline(Path workspaceDir, String relativePath) {
         Path normalizedWorkspace = requireWorkspaceDir(workspaceDir);
         try (Git git = Git.open(normalizedWorkspace.toFile())) {
             Repository repo = git.getRepository();
@@ -202,7 +242,8 @@ public class GitWorkspaceService {
             return formatDiff(
                     repo,
                     prepareCommitTreeParser(repo, baseId),
-                    prepareCommitTreeParser(repo, headId)
+                    prepareCommitTreeParser(repo, headId),
+                    relativePath
             );
         } catch (IOException e) {
             throw new GitWorkspaceException("Failed to compute baseline diff in " + normalizedWorkspace, e);
@@ -244,12 +285,24 @@ public class GitWorkspaceService {
             AbstractTreeIterator oldTree,
             AbstractTreeIterator newTree
     ) throws IOException {
+        return formatDiff(repo, oldTree, newTree, null);
+    }
+
+    private static String formatDiff(
+            Repository repo,
+            AbstractTreeIterator oldTree,
+            AbstractTreeIterator newTree,
+            String relativePath
+    ) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (DiffFormatter formatter = new DiffFormatter(out)) {
             formatter.setRepository(repo);
             formatter.setDiffComparator(RawTextComparator.DEFAULT);
             formatter.setDetectRenames(true);
             formatter.setContext(3);
+            if (relativePath != null && !relativePath.isBlank()) {
+                formatter.setPathFilter(PathFilter.create(relativePath.replace('\\', '/')));
+            }
             formatter.format(oldTree, newTree);
         }
         return out.toString(StandardCharsets.UTF_8);
@@ -304,6 +357,26 @@ public class GitWorkspaceService {
                 .setCreateBranch(!branchExists)
                 .setName(branchName)
                 .call();
+    }
+
+    /**
+     * Ensures Maven build outputs are ignored locally via {@code .git/info/exclude}
+     * without modifying the repository's tracked {@code .gitignore}.
+     */
+    private static void excludeBuildArtifacts(Path workspaceDir) {
+        Path excludeFile = workspaceDir.resolve(".git/info/exclude");
+        try {
+            Files.createDirectories(excludeFile.getParent());
+            String existing = Files.isRegularFile(excludeFile)
+                    ? Files.readString(excludeFile, StandardCharsets.UTF_8)
+                    : "";
+            if (!existing.lines().map(String::trim).anyMatch(line -> line.equals("target/") || line.equals("/target/"))) {
+                String prefix = existing.isEmpty() || existing.endsWith("\n") ? "" : "\n";
+                Files.writeString(excludeFile, existing + prefix + "target/\n", StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            throw new GitWorkspaceException("Failed to update .git/info/exclude in " + workspaceDir, e);
+        }
     }
 
     private static RevCommit stageAllAndCommit(Git git, String message) throws GitAPIException {

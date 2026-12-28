@@ -208,4 +208,71 @@ class GitWorkspaceServiceTest {
         assertTrue(diff.contains("+class App { int v = 21; }"));
         assertEquals(List.of("App.java"), service.changedFilesFromBaseline(workspaceDir));
     }
+
+    @Test
+    void resetsWorkspaceHardToEarlierCommitAndRemovesUntrackedFiles(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("source");
+        Files.createDirectories(sourceDir.resolve("src/main/java"));
+        Files.writeString(sourceDir.resolve("src/main/java/App.java"), "class App { int v = 1; }\n");
+
+        Path workspaceDir = tempDir.resolve("rollback-ws");
+        service.prepareWorkspace(sourceDir, workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+
+        String goodSha = service.headCommitSha(workspaceDir);
+
+        // Attempt 1: bad committed edit
+        Files.writeString(workspaceDir.resolve("src/main/java/App.java"), "class App { BROKEN }\n");
+        Files.writeString(workspaceDir.resolve("src/main/java/ExtraBad.java"), "class ExtraBad {}\n");
+        service.commitPhase(workspaceDir, "refactor(ai): repair attempt 1");
+
+        // Uncommitted stray file + edit left behind after attempt 2
+        Files.writeString(workspaceDir.resolve("src/main/java/App.java"), "class App { WORSE }\n");
+        Files.writeString(workspaceDir.resolve("src/main/java/StrayHelper.java"), "class StrayHelper {}\n");
+
+        String resetSha = service.resetToCommit(workspaceDir, goodSha);
+
+        assertEquals(goodSha, resetSha);
+        assertEquals(goodSha, service.headCommitSha(workspaceDir));
+        assertEquals(
+                "class App { int v = 1; }\n",
+                Files.readString(workspaceDir.resolve("src/main/java/App.java")).replace("\r\n", "\n")
+        );
+        assertFalse(Files.exists(workspaceDir.resolve("src/main/java/ExtraBad.java")));
+        assertFalse(Files.exists(workspaceDir.resolve("src/main/java/StrayHelper.java")));
+        assertEquals("", service.diffFromBaseline(workspaceDir));
+
+        try (Git git = Git.open(workspaceDir.toFile())) {
+            assertTrue(git.status().call().isClean());
+        }
+    }
+
+    @Test
+    void rejectsUnknownOrBlankRevisionOnReset(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("source");
+        Files.createDirectories(sourceDir);
+        Files.writeString(sourceDir.resolve("App.java"), "class App {}\n");
+
+        Path workspaceDir = tempDir.resolve("invalid-reset-ws");
+        service.prepareWorkspace(sourceDir, workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+
+        assertThrows(IllegalArgumentException.class, () -> service.resetToCommit(workspaceDir, " "));
+        assertThrows(IllegalArgumentException.class, () -> service.resetToCommit(workspaceDir, "deadbeefdeadbeef"));
+    }
+
+    @Test
+    void excludesTargetBuildArtifactsFromPhaseCommits(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("no-gitignore-app");
+        Files.createDirectories(sourceDir.resolve("src/main/java"));
+        Files.writeString(sourceDir.resolve("src/main/java/App.java"), "class App {}\n");
+
+        Path workspaceDir = tempDir.resolve("ws-exclude");
+        service.prepareWorkspace(sourceDir, workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+
+        Files.createDirectories(workspaceDir.resolve("target/classes"));
+        Files.writeString(workspaceDir.resolve("target/classes/App.class"), "bytecode");
+        Files.writeString(workspaceDir.resolve("src/main/java/App.java"), "class App { int v = 21; }\n");
+
+        assertTrue(service.commitPhase(workspaceDir, "refactor: upgrade").isPresent());
+        assertEquals(List.of("src/main/java/App.java"), service.changedFilesFromBaseline(workspaceDir));
+    }
 }
