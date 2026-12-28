@@ -152,7 +152,7 @@ class PartnerAPortsWiringTest {
         assertInstanceOf(JavaParserCodeScanner.class, codeScanner);
         assertEquals(OrchestratorState.COMPLETED, report.finalState());
         assertTrue(TestConfig.DETERMINISTIC_HOOK_CALLED.get());
-        // Real JavaParserCodeScanner detects 13 issues (vs MockCodeScanner's 4) and 3 assertions
+        // Real JavaParserCodeScanner detects 13 issues (vs MockCodeScanner's 4) and 10 assertions (3 assert* + 7 andExpect)
         assertEquals(13, report.manifest().issues().size());
         assertEquals(2, report.manifest().issues().stream()
                 .filter(i -> i.category() == IssueCategory.POM_DEPENDENCY).count());
@@ -161,7 +161,7 @@ class PartnerAPortsWiringTest {
         assertEquals(1, report.manifest().issues().stream()
                 .filter(i -> i.category() == IssueCategory.SPRING_SECURITY_5).count());
         assertEquals(5, report.manifest().baselineTestCount());
-        assertEquals(3, report.manifest().assertionsPerTestFile()
+        assertEquals(10, report.manifest().assertionsPerTestFile()
                 .get("src/test/java/com/legacy/employee/EmployeeControllerTest.java"));
     }
 
