@@ -3,13 +3,35 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 5 — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Curated 4-Repo Benchmark Suite* (**Both partners complete: Partner A merged on `main`, Partner B merging via `feat/self-healing-loop-week5`**)
-- **Next Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (`ReviewerAgent` + `AstIntegrityChecker`)
+- **Last Completed Week:** Week 5 — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Curated 4-Repo Benchmark Suite* (**Both partners complete and merged on `main`: #7 `7c83178` & #8 `e98886b`**)
+- **Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (**Partner A complete on `feat/ast-integrity-week6`; Partner B pending `ReviewerAgent`**)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 5 Status (`Complete` — Both Partners Merged / Merging into `main`)
+## Week 6 Status (`In Progress` — Partner A Complete on `feat/ast-integrity-week6`, Partner B Pending)
+
+### Completed & Verified (Partner A)
+- **Doc Verification Cleanup:** Fixed Week 5 merge leftovers in `docs/PROGRESS.md` (PR #8 merged status, removed stale `ADR-014` TODO note) and reordered `ADR-013` before `ADR-014` with a blank separator line in `docs/ARCHITECTURE_DECISIONS.md`.
+- **`modernizer-scanner` — `AstIntegrityChecker` (`ADR-015`):**
+  - Reused package-private `TestBaselineAnalyzer.isTestMethod(MethodDeclaration)` and `isAssertionCall(String)` (covers `assert*` and MockMvc `andExpect`) so baseline and post-migration metrics cannot drift.
+  - Added `com.modernizer.scanner.AstIntegrityChecker` returning immutable `IntegrityReport(passed, baselineTestCount, actualTestCount, violations)` + `messages()` convenience helper, with `ViolationType` (`TEST_FILE_DELETED`, `TEST_COUNT_DROPPED`, `ASSERTION_COUNT_DROPPED`, `TEST_DISABLED`, `PARSE_ERROR`).
+  - Handles qualified annotations (`@org.junit.jupiter.api.Disabled`, `@org.junit.Ignore`), class-level and method-level disables, unparseable test files (reported as `PARSE_ERROR` without double-flagging `TEST_FILE_DELETED`), and missing test files (without double-flagging `ASSERTION_COUNT_DROPPED`).
+  - Added `countDisabledPerFile(Path)` and a 3-arg `check(Path, MigrationManifest, Map<String, Integer>)` overload so `spring-petclinic`'s pre-existing `@Disabled CrashControllerTests` is preserved cleanly without altering `modernizer-core`'s `MigrationManifest` record.
+  - Verified with `AstIntegrityCheckerTest` (`8/8` passing), including an isolated `legacy-employee-crud` bad-patch injection deleting `deleteEmployeeRemovesRecordAndReturnsNoContent` (flagged `TEST_COUNT_DROPPED` + `ASSERTION_COUNT_DROPPED`) and `spring-petclinic` snapshot verification.
+- **`modernizer-sandbox` — `CompilerErrorLogParser` Deduplication (Week 5 Follow-Up):**
+  - Switched `errors` collection from `ArrayList` to `LinkedHashSet` (leveraging `CompilerError` record equality) to drop duplicate Maven-echoed diagnostics while preserving first-seen order (`CompilerErrorLogParserTest`: `4/4` passing).
+- **Full 8-Module Reactor Verification (`mvn clean test -B`):**
+  - **`BUILD SUCCESS` (`02:32 min`, `99` run, `0` failures, `0` errors, `5` skipped):** `core`: `7/7`, `scanner`: `26/26`, `sandbox`: `13` run / `2` live Docker skipped (Docker Desktop stopped), `refactor`: `10` run / `1` gated live skipped, `git`: `11/11`, `agents`: `32` run / `2` gated live skipped (all 4 Ollama live tests passed), `cli`: `0`.
+
+### Partner B Handoff Contract (Week 6 — `ReviewerAgent`)
+- Call `new AstIntegrityChecker().check(repoPath, manifest)` (or pass `baselineDisabledPerFile` captured pre-migration via `countDisabledPerFile(baselineRepo)` for repos with pre-existing skips like `spring-petclinic`).
+- If `!report.passed()`, reject immediately with `new ReviewDecision(false, RiskLevel.HIGH, report.messages(), warnings)` before running LLM semantic diff review.
+- **Note:** `modernizer-agents` already depends on `modernizer-scanner` via `PartnerAPortsConfig`. No changes were made to `modernizer-core`.
+
+---
+
+## Week 5 Status (`Complete` — Merged on `main`: #7 `7c83178` & #8 `e98886b`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — Environment Check & Benchmark #2 (`legacy-security-portal`):**
@@ -62,7 +84,7 @@
   - Live `SelfHealingLoopLiveTest` **PASS** (`1/1`, `17m43s`): clean diff (zero `target/` files), OpenRewrite upgraded `2.7.18 → 3.4.13` / `1.8 → 21` / `javax → jakarta` / JUnit 4 → 5, `qwen2.5-coder:7b` recovered `"password"` from baseline diff on attempt 1 (introducing an extra `)` typo that plateaued at `2` identical `CompilerError`s), and the orchestrator safely escalated to `NEEDS_HUMAN_REVIEW` after `3` attempts without mutating `benchmark-repos/`.
 - **Day 5 — Week 5 Partner B Closeout:**
   - Full 8-module reactor `mvn clean test -B`: **`BUILD SUCCESS`** (`11m02s`, `0` failures, `0` errors; `core`: `7/7`, `scanner`: `17/17`, `sandbox`: `12/12` incl. live Docker, `refactor`: `9` run / `1` gated live skipped, `git`: `11/11`, `agents`: `32` run / `2` gated live skipped incl. live Ollama tests passing, `cli`: `0`).
-  - Documented self-healing rollback/telemetry trade-offs in `docs/ARCHITECTURE_DECISIONS.md` *(renumber Partner B's entry to `ADR-014` if `ADR-013` collided with Partner A's benchmark/hardening entry)*.
+  - Documented self-healing rollback/telemetry trade-offs in `docs/ARCHITECTURE_DECISIONS.md` (`ADR-014`).
 
 ### Handoff Notes for Week 6
 - **Already integrated from Partner B:** `DockerImageManager.READ_TIMEOUT_MILLIS` raised from `120_000` → `660_000` ms so `waitContainerCmd` does not time out before `DockerTestRunner.DEFAULT_TIMEOUT` (10 min).
@@ -171,12 +193,8 @@
 
 ---
 
-## Next Week Entry Scope: Week 6 — Reviewer Agent & Anti-Cheating Guardrails
-- **Follow-up Verification (Optional at Week 6 start):**
-  - Re-run `SelfHealingLoopLiveTest` against the 3 new benchmarks (`legacy-security-portal`, `legacy-jdk8-apis`, `spring-petclinic`) now that all 4 repos are on `main`.
-- **Partner A Focus (Week 6 — `AstIntegrityChecker` in `modernizer-scanner`):**
-  - Compare post-migration `src/test/java` AST against `MigrationManifest.baselineTestCount` and `assertionsPerTestFile` (now accurately tracking both `assert*` and MockMvc `andExpect` calls from `ADR-013`); flag deleted `@Test` methods, added `@Disabled`/`@Ignore`, or dropped assertions.
-  - Optional follow-up: deduplicate repeated `CompilerError` entries in `CompilerErrorLogParser`.
-- **Partner B Focus (Week 6 — `ReviewerAgent` in `modernizer-agents`):**
-  - Hard deterministic rules (reject with `RiskLevel.HIGH` on removed/disabled tests or assertion drops; flag out-of-plan file edits using `GitWorkspaceService.changedFilesFromBaseline`).
+## Next Week Entry Scope: Week 7 — CLI, GitHub PR Automation & Metrics Report *(after Partner B finishes Week 6)*
+- **Partner B Remaining in Week 6 (`ReviewerAgent` in `modernizer-agents`):**
+  - Hard deterministic rules: invoke Partner A's `AstIntegrityChecker` (reject with `RiskLevel.HIGH` on `!report.passed()`); flag out-of-plan file edits using `GitWorkspaceService.changedFilesFromBaseline`.
   - LLM semantic review of security/config/persistence diffs via `GitWorkspaceService.diffFromBaseline` (catching drifts like `permitAll()` openings or `ADMIN` → `USER` role downgrades), wired into `PipelineHooks.reviewer` to return `ReviewDecision`.
+- **Week 7 Preview:** Picocli CLI + fat JAR packaging in `modernizer-cli` (`ADR-002`), GitHub PR creation in `modernizer-git`, and HTML migration metrics report.
