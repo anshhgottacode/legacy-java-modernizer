@@ -3,9 +3,10 @@ package com.modernizer.sandbox;
 import com.modernizer.core.model.CompilerError;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,7 +30,7 @@ public final class CompilerErrorLogParser {
             return List.of();
         }
         String normalizedRepoPrefix = normalizePrefix(repoRoot);
-        List<CompilerError> errors = new ArrayList<>();
+        Set<CompilerError> errors = new LinkedHashSet<>();
         CompilerError pending = null;
 
         for (String rawLine : mavenLog.split("\\R")) {

@@ -98,4 +98,22 @@ class CompilerErrorLogParserTest {
         assertFalse(parser.didCompile(1, pomFailureLog, List.of()));
         assertTrue(parser.didCompile(0, "[INFO] BUILD SUCCESS", List.of()));
     }
+
+    @Test
+    void deduplicatesIdenticalCompilerErrorsWhilePreservingOrder() {
+        String mavenLog = """
+                [ERROR] /workspace/src/main/java/com/legacy/employee/config/SecurityConfig.java:[26,149] ';' expected
+                [ERROR] /workspace/src/main/java/com/legacy/employee/config/SecurityConfig.java:[26,149] ';' expected
+                [ERROR] /workspace/src/main/java/com/legacy/employee/model/Employee.java:[10,1] class, interface, enum, or record expected
+                [ERROR] /workspace/src/main/java/com/legacy/employee/config/SecurityConfig.java:[26,149] ';' expected
+                """;
+
+        List<CompilerError> errors = parser.parse(mavenLog, Path.of("benchmark-repos/legacy-employee-crud"));
+
+        assertEquals(2, errors.size());
+        assertEquals("src/main/java/com/legacy/employee/config/SecurityConfig.java", errors.get(0).filePath());
+        assertEquals(26, errors.get(0).lineNumber());
+        assertEquals(149, errors.get(0).columnNumber());
+        assertEquals("src/main/java/com/legacy/employee/model/Employee.java", errors.get(1).filePath());
+    }
 }
