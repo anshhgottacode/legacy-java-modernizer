@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Configuration;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 
 /**
@@ -56,6 +57,12 @@ public class AgentsDefaultConfig {
                 ? (repo, plan) -> {}
                 : (repo, plan) -> {
                     OpenRewriteResult result = openRewriteRunner.applyPlan(repo, plan);
+                    if (!result.success()
+                            && result.logOutput() != null
+                            && result.logOutput().contains("Recipe(s) not found:")) {
+                        // Guard against hallucinated LLM recipe IDs by falling back to verified defaults.
+                        result = openRewriteRunner.runDefaultRecipes(repo);
+                    }
                     if (!result.success()) {
                         throw new IllegalStateException(
                                 "OpenRewrite deterministic refactor failed with exit code "
@@ -69,11 +76,25 @@ public class AgentsDefaultConfig {
         MigrationOrchestratorService.RepairStep aiRepair = aiRepairStep == null
                 ? (repo, plan, failure, attempt) -> {}
                 : aiRepairStep;
+        MigrationOrchestratorService.CheckpointStep checkpoint = gitWorkspaceService == null
+                ? repo -> Optional.empty()
+                : repo -> Files.isDirectory(repo.resolve(".git"))
+                        ? Optional.of(gitWorkspaceService.headCommitSha(repo))
+                        : Optional.empty();
+        MigrationOrchestratorService.RollbackStep rollback = gitWorkspaceService == null
+                ? (repo, checkpointRef) -> {}
+                : (repo, checkpointRef) -> {
+                    if (Files.isDirectory(repo.resolve(".git"))) {
+                        gitWorkspaceService.resetToCommit(repo, checkpointRef);
+                    }
+                };
         return new PipelineHooks(
                 deterministicRefactor,
                 aiRepair,
                 (repo, manifest, plan, result) -> new ReviewDecision(true, RiskLevel.LOW, List.of(), List.of()),
-                (repo, plan, result, decision) -> "stub://pr/week3-dry-run"
+                (repo, plan, result, decision) -> "stub://pr/week3-dry-run",
+                checkpoint,
+                rollback
         );
     }
 }
