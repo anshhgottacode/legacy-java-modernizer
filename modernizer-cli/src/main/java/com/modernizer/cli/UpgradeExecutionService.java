@@ -15,6 +15,11 @@ import com.modernizer.agents.reviewer.AstIntegrityCheckerAdapter;
 import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.agents.reviewer.SemanticDiffReviewer;
 import com.modernizer.cli.UpgradeCommand.UpgradeRequest;
+import com.modernizer.cli.report.HtmlReportGenerator;
+import com.modernizer.cli.report.MetricsCollector;
+import com.modernizer.cli.report.MigrationMetrics;
+import com.modernizer.core.metrics.LlmUsageTracker;
+import com.modernizer.core.metrics.LlmUsageTracker.LlmUsageSnapshot;
 import com.modernizer.core.model.MigrationManifest;
 import com.modernizer.core.model.MigrationPlan;
 import com.modernizer.core.model.ReviewDecision;
@@ -51,6 +56,7 @@ import java.util.function.Supplier;
 public class UpgradeExecutionService {
 
     private static final String DEFAULT_PR_TITLE = "chore: modernize to Java 21 / Spring Boot 3.x";
+    private static final Path DEFAULT_REPORT_PATH = Path.of("migration-report.html");
 
     private final CodeScanner codeScanner;
     private final TestRunner testRunner;
@@ -61,6 +67,10 @@ public class UpgradeExecutionService {
     private final OpenRewriteRunner openRewriteRunner;
     private final AiRepairPipelineStep aiRepairStep;
     private final SemanticDiffReviewer semanticDiffReviewer;
+    private final LlmUsageTracker usageTracker;
+    private final MetricsCollector metricsCollector;
+    private final HtmlReportGenerator reportGenerator;
+    private final Path reportOutputPath;
     private final Supplier<String> githubTokenSupplier;
     private final PrintStream out;
     private final PrintStream err;
@@ -74,7 +84,8 @@ public class UpgradeExecutionService {
             GitHubPrService gitHubPrService,
             ObjectProvider<OpenRewriteRunner> openRewriteRunnerProvider,
             ObjectProvider<AiRepairPipelineStep> aiRepairStepProvider,
-            ObjectProvider<SemanticDiffReviewer> semanticDiffReviewerProvider
+            ObjectProvider<SemanticDiffReviewer> semanticDiffReviewerProvider,
+            ObjectProvider<LlmUsageTracker> usageTrackerProvider
     ) {
         this(
                 codeScanner,
@@ -86,6 +97,10 @@ public class UpgradeExecutionService {
                 openRewriteRunnerProvider.getIfAvailable(),
                 aiRepairStepProvider.getIfAvailable(),
                 semanticDiffReviewerProvider.getIfAvailable(),
+                usageTrackerProvider.getIfAvailable(),
+                new MetricsCollector(),
+                new HtmlReportGenerator(),
+                DEFAULT_REPORT_PATH,
                 () -> System.getenv("GITHUB_TOKEN"),
                 System.out,
                 System.err
@@ -106,6 +121,44 @@ public class UpgradeExecutionService {
             PrintStream out,
             PrintStream err
     ) {
+        this(
+                codeScanner,
+                testRunner,
+                planner,
+                gitWorkspaceService,
+                gitHubPrService,
+                astIntegrityChecker,
+                openRewriteRunner,
+                aiRepairStep,
+                semanticDiffReviewer,
+                null,
+                new MetricsCollector(),
+                new HtmlReportGenerator(),
+                null,
+                githubTokenSupplier,
+                out,
+                err
+        );
+    }
+
+    UpgradeExecutionService(
+            CodeScanner codeScanner,
+            TestRunner testRunner,
+            Function<MigrationManifest, MigrationPlan> planner,
+            GitWorkspaceService gitWorkspaceService,
+            GitHubPrService gitHubPrService,
+            AstIntegrityChecker astIntegrityChecker,
+            OpenRewriteRunner openRewriteRunner,
+            AiRepairPipelineStep aiRepairStep,
+            SemanticDiffReviewer semanticDiffReviewer,
+            LlmUsageTracker usageTracker,
+            MetricsCollector metricsCollector,
+            HtmlReportGenerator reportGenerator,
+            Path reportOutputPath,
+            Supplier<String> githubTokenSupplier,
+            PrintStream out,
+            PrintStream err
+    ) {
         this.codeScanner = Objects.requireNonNull(codeScanner, "codeScanner must not be null");
         this.testRunner = Objects.requireNonNull(testRunner, "testRunner must not be null");
         this.planner = Objects.requireNonNull(planner, "planner must not be null");
@@ -115,6 +168,10 @@ public class UpgradeExecutionService {
         this.openRewriteRunner = openRewriteRunner;
         this.aiRepairStep = aiRepairStep;
         this.semanticDiffReviewer = semanticDiffReviewer;
+        this.usageTracker = usageTracker;
+        this.metricsCollector = Objects.requireNonNull(metricsCollector, "metricsCollector must not be null");
+        this.reportGenerator = Objects.requireNonNull(reportGenerator, "reportGenerator must not be null");
+        this.reportOutputPath = reportOutputPath;
         this.githubTokenSupplier = Objects.requireNonNull(githubTokenSupplier, "githubTokenSupplier must not be null");
         this.out = Objects.requireNonNull(out, "out must not be null");
         this.err = Objects.requireNonNull(err, "err must not be null");
@@ -215,18 +272,24 @@ public class UpgradeExecutionService {
                 aiRepairStep == null ? "none" : aiRepairStep.getClass().getSimpleName(),
                 semanticDiffReviewer == null ? "none" : semanticDiffReviewer.getClass().getSimpleName());
 
+        if (usageTracker != null) {
+            usageTracker.reset();
+        }
         MigrationRunReport report = orchestrator.run(workspace);
         printSummary(workspace, report);
 
         if (report.finalState() != OrchestratorState.COMPLETED) {
+            writeHtmlReport(request.repo(), workspace, report, null);
             return CommandLine.ExitCode.SOFTWARE;
         }
 
         if (!request.openPr()) {
+            writeHtmlReport(request.repo(), workspace, report, null);
             out.println("Dry-run complete (--open-pr not specified). Workspace: " + workspace);
             return CommandLine.ExitCode.OK;
         }
 
+        String prUrl = null;
         try {
             String headBranch = gitWorkspaceService.currentBranch(workspace);
             String baseBranch = gitWorkspaceService.baselineBranch(workspace);
@@ -244,11 +307,28 @@ public class UpgradeExecutionService {
                     report.rolledBack()
             );
             CreatedPullRequest pr = gitHubPrService.createPullRequest(targetRepo, summary, githubToken);
-            out.printf("Opened pull request #%d: %s%n", pr.number(), pr.htmlUrl());
+            prUrl = pr.htmlUrl();
+            out.printf("Opened pull request #%d: %s%n", pr.number(), prUrl);
             return CommandLine.ExitCode.OK;
         } catch (RuntimeException ex) {
             err.println("ERROR: Failed to push branch or open pull request: " + ex.getMessage());
             return CommandLine.ExitCode.SOFTWARE;
+        } finally {
+            writeHtmlReport(request.repo(), workspace, report, prUrl);
+        }
+    }
+
+    private void writeHtmlReport(String repoTarget, Path workspace, MigrationRunReport report, String prUrl) {
+        if (reportOutputPath == null) {
+            return;
+        }
+        try {
+            LlmUsageSnapshot usage = usageTracker == null ? LlmUsageSnapshot.empty() : usageTracker.snapshot();
+            MigrationMetrics metrics = metricsCollector.collect(repoTarget, workspace, report, usage, prUrl);
+            Path written = reportGenerator.writeReport(metrics, reportOutputPath);
+            out.println("Report: " + written);
+        } catch (RuntimeException ex) {
+            err.println("WARNING: Failed to write HTML migration report: " + ex.getMessage());
         }
     }
 

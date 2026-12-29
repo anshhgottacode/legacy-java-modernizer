@@ -1,6 +1,9 @@
 package com.modernizer.cli;
 
 import com.modernizer.cli.UpgradeCommand.UpgradeRequest;
+import com.modernizer.cli.report.HtmlReportGenerator;
+import com.modernizer.cli.report.MetricsCollector;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.model.MigrationManifest;
 import com.modernizer.core.model.MigrationPlan;
 import com.modernizer.core.model.MigrationStep;
@@ -307,5 +310,122 @@ class UpgradeExecutionServiceTest {
         assertEquals(1500L, capturedSummary.get().finalResult().buildDurationMs());
         assertFalse(capturedSummary.get().rolledBack());
         assertTrue(outBytes.toString().contains("Opened pull request #42: https://github.com/acme/legacy-app/pull/42"));
+    }
+
+    @Test
+    void writesHtmlReportWithPrUrlAndResetsPriorLlmUsageOnRun(@TempDir Path tempDir) throws Exception {
+        Path workspaceDir = tempDir.resolve("ws");
+        Files.createDirectories(workspaceDir);
+        Path reportPath = tempDir.resolve("migration-report.html");
+
+        GitWorkspaceService fakeGit = new GitWorkspaceService() {
+            @Override
+            public Path cloneToTempWorkspace(String sourceUri) {
+                return workspaceDir;
+            }
+
+            @Override
+            public String currentBranch(Path dir) {
+                return GitWorkspaceService.DEFAULT_BRANCH;
+            }
+
+            @Override
+            public String baselineBranch(Path dir) {
+                return "main";
+            }
+
+            @Override
+            public void pushBranch(Path dir, String branchName, String authToken) {
+            }
+
+            @Override
+            public Optional<String> remoteUrl(Path dir, String remoteName) {
+                return Optional.of("https://github.com/acme/legacy-app.git");
+            }
+        };
+        GitHubPrService fakePrService = new GitHubPrService() {
+            @Override
+            public CreatedPullRequest createPullRequest(GitHubRepo target, PullRequestSummary summary, String token) {
+                return new CreatedPullRequest(77, "https://github.com/acme/legacy-app/pull/77", "open");
+            }
+        };
+
+        LlmUsageTracker tracker = new LlmUsageTracker();
+        tracker.record("StalePreviousRun", "qwen2.5-coder:7b", 999, 999, 1998, 5000L);
+
+        ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+        UpgradeExecutionService service = new UpgradeExecutionService(
+                repo -> new MigrationManifest(repo.toString(), "8", "2.7.18", List.of(), 0, Map.of()),
+                (repo, javaVersion) -> new TestRunResult(true, true, 4, 0, 1100L, List.of(), List.of()),
+                manifest -> {
+                    tracker.record("MigrationPlannerAgent", "qwen2.5-coder:7b", 120, 80, 200, 1500L);
+                    return new MigrationPlan(List.of());
+                },
+                fakeGit,
+                fakePrService,
+                new AstIntegrityChecker(),
+                null,
+                null,
+                null,
+                tracker,
+                new MetricsCollector(),
+                new HtmlReportGenerator(),
+                reportPath,
+                () -> "ghp_live_token",
+                new PrintStream(outBytes),
+                new PrintStream(new ByteArrayOutputStream())
+        );
+
+        int exitCode = service.execute(new UpgradeRequest("https://github.com/acme/legacy-app.git", true, 2));
+
+        assertEquals(CommandLine.ExitCode.OK, exitCode);
+        assertTrue(Files.isRegularFile(reportPath));
+        String html = Files.readString(reportPath);
+        assertTrue(html.contains("COMPLETED"));
+        assertTrue(html.contains("https://github.com/acme/legacy-app/pull/77"));
+        assertTrue(html.contains("MigrationPlannerAgent"));
+        assertTrue(html.contains("200 tokens"));
+        assertFalse(html.contains("StalePreviousRun"));
+        assertTrue(outBytes.toString().contains("Report: " + reportPath.toAbsolutePath().normalize()));
+    }
+
+    @Test
+    void writesHtmlReportEvenWhenRunEscalatesToHumanReview(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("broken-app");
+        Files.createDirectories(sourceDir);
+        Files.writeString(sourceDir.resolve("pom.xml"), "<project/>\n");
+        Path reportPath = tempDir.resolve("reports").resolve("migration-report.html");
+
+        TestRunner runner = (repo, javaVersion) -> javaVersion == 8
+                ? new TestRunResult(true, true, 3, 0, 900L, List.of(), List.of())
+                : new TestRunResult(false, false, 0, 0, 600L, List.of(), List.of());
+
+        UpgradeExecutionService service = new UpgradeExecutionService(
+                repo -> new MigrationManifest(repo.toString(), "8", "2.7.18", List.of(), 3, Map.of()),
+                runner,
+                manifest -> new MigrationPlan(List.of()),
+                new GitWorkspaceService(),
+                new GitHubPrService(),
+                new AstIntegrityChecker(),
+                null,
+                null,
+                null,
+                new LlmUsageTracker(),
+                new MetricsCollector(),
+                new HtmlReportGenerator(),
+                reportPath,
+                () -> "unused",
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream())
+        );
+
+        int exitCode = service.execute(new UpgradeRequest(sourceDir.toString(), false, 1));
+
+        assertEquals(CommandLine.ExitCode.SOFTWARE, exitCode);
+        assertTrue(Files.isRegularFile(reportPath));
+        String html = Files.readString(reportPath);
+        assertTrue(html.contains("NEEDS_HUMAN_REVIEW"));
+        assertTrue(html.contains("COMPILE_FAIL"));
+        assertTrue(html.contains("NOT_RUN"));
     }
 }
