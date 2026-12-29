@@ -3,15 +3,38 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 7 — *CLI, GitHub PR Automation & Metrics Report* (**Partner B complete on `feat/cli-pr-week7`, ready for PR; Partner A pending `MetricsCollector` + Thymeleaf report**)
+- **Last Completed Week:** Week 7 — *CLI, GitHub PR Automation & Metrics Report* (**Partner B merged on `main`: #11 `62c29fe`; Partner A complete on `feat/metrics-report-week7`, ready for PR**)
 - **Next Active Week:** **Week 8** — *Benchmarking, Documentation & Interview Defense* (4-repo ablation table, architecture diagram + README, 2-min demo video, role-swap mock interview)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 7 Status (`Partner B Complete on feat/cli-pr-week7`; Partner A Pending)
+## Week 7 Status (`Partner B Merged on main #11 62c29fe`; Partner A Complete on `feat/metrics-report-week7`)
 
-### Completed & Verified (Partner B)
+### Completed & Verified (Partner A)
+- **Day 1 — `modernizer-core` `LlmUsageTracker` & Agent Telemetry (`ADR-018`):**
+  - Added zero-dependency, thread-safe `com.modernizer.core.metrics.LlmUsageTracker` (`record`, `snapshot`, `reset`, immutable `LlmCallMetric` and `LlmUsageSnapshot` records) clamping negative values and defaulting `totalTokens` to `prompt + completion`.
+  - Updated `AiRefactorAgent`, `MigrationPlannerAgent`, and `SemanticDiffReviewer` to call `.call().chatResponse()` instead of `.call().content()`, timing every inference call (including parse retries) with `System.nanoTime()` and extracting nullable Spring AI `1.0.3` `Usage` / `model` safely.
+  - Added `@Autowired` `ObjectProvider<LlmUsageTracker>` constructors to `@Service` classes (`AiRefactorAgent`, `MigrationPlannerAgent`) so component scanning cannot bypass the shared tracker bean while preserving all existing constructors.
+  - Registered `@Bean @ConditionalOnMissingBean(LlmUsageTracker.class)` in `ModernizerPipelineConfig` and injected it into `aiRefactorAgent(...)` and `semanticDiffReviewer(...)`.
+  - Added `LlmUsageTrackerTest` (`2/2`) + usage-recording tests in `AiRefactorAgentTest`, `MigrationPlannerAgentTest`, and `SemanticDiffReviewerTest` (`131/131` run passing across the reactor).
+- **Day 2 — `modernizer-cli` `MigrationMetrics` & `MetricsCollector`:**
+  - Built `com.modernizer.cli.report.MigrationMetrics` (immutable view model with defensive copies, `PhaseMetrics`, `PlanStepSummary`, `AgentUsageSummary`, `riskBadgeLabel()` returning `"NOT_RUN"` when review is absent, and `LOCAL_MODEL_COST = "$0.00"`).
+  - Built `MetricsCollector` (with injectable `Clock`) mapping `MigrationRunReport` + `LlmUsageSnapshot` using `manifest.currentJavaVersion()`/`currentSpringBootVersion()`, `Math.max(0, totalTests - failedTests)` (matching `GitHubPrService`), OpenRewrite vs AI partitioning, and `LinkedHashMap` per-agent rollups (`MetricsCollectorTest`: `3/3`).
+- **Day 3 — Standalone Thymeleaf `HtmlReportGenerator` & `migration-report.html` (`ADR-018`):**
+  - Added BOM-managed `org.thymeleaf:thymeleaf` (`3.1.3.RELEASE`, standalone `TemplateEngine` + `ClassLoaderTemplateResolver`, zero web server) to `modernizer-cli/pom.xml`.
+  - Created offline self-contained `templates/migration-report.html` (embedded CSS, 4 KPI cards, Before vs After table, `LOW`/`MEDIUM`/`HIGH`/`NOT_RUN` badges, OpenRewrite vs AI steps, repair-loop telemetry, Ollama per-agent token/latency breakdown, `$0.00` cost) using OGNL-compatible Java `record` accessor calls (`metrics.foo()`) and strict `th:text` escaping.
+  - Built `HtmlReportGenerator` (`render`, `writeReport`) verified by `HtmlReportGeneratorTest` (`3/3`, incl. `<script>`/`<img onerror=...>` XSS escaping and nested directory creation).
+- **Day 4 — `UpgradeExecutionService` Integration:**
+  - Injected `ObjectProvider<LlmUsageTracker>` into `UpgradeExecutionService`'s `@Autowired` constructor (defaulting `reportOutputPath` to `migration-report.html`; legacy 12-arg test constructor skips writing to avoid polluting the repo root).
+  - Calls `usageTracker.reset()` pre-run, writes `migration-report.html` on escalation, dry-run, and `--open-pr` (`finally`, after PR creation so the PR URL appears in the report), and catches report I/O errors as `WARNING:` logs so primary outcomes are never masked.
+  - Updated `UpgradeExecutionServiceTest` (`7/7`, incl. PR URL + stale-metric reset + escalated report) and `CliSpringWiringTest` (`1/1`, asserting single `LlmUsageTracker` bean).
+- **Day 5 — Clean Reactor Packaging & Closeout:**
+  - `mvn clean package -B "-Dtest=!*LiveTest,!*PrototypeTest" "-Dsurefire.failIfNoSpecifiedTests=false"`: **`BUILD SUCCESS` (`02:29 min`, `139` run, `0` failures, `0` errors, `4` skipped)**: `core`: `9/9`, `scanner`: `22/22`, `sandbox`: `13` (`2` Docker skipped), `refactor`: `11` (`1` flag-gated skipped), `git`: `16/16`, `agents`: `46` (`1` flag-gated skipped), `cli`: `22/22`.
+  - Confirmed `BOOT-INF/classes/templates/migration-report.html` and `BOOT-INF/lib/thymeleaf-3.1.3.RELEASE.jar` inside `modernizer-cli/target/modernizer-cli-0.1.0-SNAPSHOT.jar`.
+  - Documented `ADR-018` in `docs/ARCHITECTURE_DECISIONS.md`.
+
+### Completed & Verified (Partner B — Merged PR #11 `62c29fe`)
 - **Day 1 — `modernizer-cli` Picocli & Non-Web Boot Fat JAR (`ADR-017`):**
   - Enabled `spring-boot-maven-plugin` (`mainClass = com.modernizer.cli.ModernizerCliApplication`, single parent-managed `repackage` execution) strictly in `modernizer-cli/pom.xml` (`ADR-002`).
   - Added `info.picocli:picocli:4.7.6`, `spring-boot-starter`, test-scoped `spring-boot-starter-test`, and `modernizer-cli/src/main/resources/application.properties` (`spring.main.web-application-type=none`, `spring.main.banner-mode=off`, Ollama `qwen2.5-coder:7b` defaults).
@@ -33,8 +56,7 @@
   - Documented `ADR-017` in `docs/ARCHITECTURE_DECISIONS.md`.
 
 ### Remaining / Pending Before Live PR Demo
-- **Partner A Week 7:** `MetricsCollector` (incl. Ollama token usage via `ChatResponse.getMetadata().getUsage()`) and standalone Thymeleaf `migration-report.html`.
-- **Live GitHub PR checkpoint:** Re-run the fat JAR with Docker Desktop running and `GITHUB_TOKEN` exported against a disposable GitHub test repo (`--open-pr --max-retries 4`) to capture a real PR URL for the Week 8 demo/README.
+- **Live GitHub PR checkpoint:** Re-run the fat JAR with Docker Desktop + Ollama running and `GITHUB_TOKEN` exported against a disposable GitHub test repo (`--open-pr --max-retries 4`) to capture a real PR URL and a real generated `migration-report.html` for the Week 8 demo/README.
 
 ---
 
@@ -243,6 +265,6 @@
 ## Next Week Entry Scope: Week 8 — Benchmarking, Documentation & Interview Defense
 - **Partner A + B Together (Week 8):**
   - Run the 4-repo ablation experiment (`legacy-employee-crud`, `legacy-security-portal`, `legacy-jdk8-apis`, `spring-petclinic`) across 3 modes: OpenRewrite-only, Ollama-only, and Hybrid pipeline.
-  - Integrate Partner A's Week 7 `MetricsCollector` + Thymeleaf `migration-report.html` into `UpgradeExecutionService` once merged.
-  - Polish GitHub `README.md` with architecture diagram, verified metrics table, `docs/ARCHITECTURE_DECISIONS.md` (`ADR-001`–`ADR-017`), and a 2-minute demo video (including one live `--open-pr` run with `GITHUB_TOKEN`).
+  - Capture a live `--open-pr` run with Docker Desktop + Ollama + `GITHUB_TOKEN` (saving the real PR URL and generated `migration-report.html`).
+  - Polish GitHub `README.md` with architecture diagram, verified metrics table, `docs/ARCHITECTURE_DECISIONS.md` (`ADR-001`–`ADR-018`), and a 2-minute demo video.
   - Run the 2-hour role-swap mock interview using the Section 8 checklist in `legacy_java_modernizer_manual.md`.
