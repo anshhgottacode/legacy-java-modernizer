@@ -253,4 +253,62 @@ class AiRepairPipelineStepTest {
 
         assertEquals(List.of(SECURITY_PATH), step.selectTargetFiles(tempDir, plan, beanInitFailure));
     }
+
+    @Test
+    void skipsRepeatedBlankCodePatchAndEscalatesCleanlyWithoutCrashing(@TempDir Path tempDir) throws Exception {
+        Path sourceRepo = tempDir.resolve("legacy-src");
+        Files.createDirectories(sourceRepo.resolve(SECURITY_PATH).getParent());
+        Files.writeString(sourceRepo.resolve("pom.xml"), "<project/>\n");
+        String original = "public class SecurityConfig {}\n";
+        Files.writeString(sourceRepo.resolve(SECURITY_PATH), original);
+
+        GitWorkspaceService gitService = new GitWorkspaceService();
+        Path workspace = gitService.prepareWorkspace(sourceRepo, tempDir.resolve("ws"), GitWorkspaceService.DEFAULT_BRANCH);
+        String baselineSha = gitService.headCommitSha(workspace);
+
+        String blankPatchJson = """
+                {"filePath":"%s","updatedFullFileContent":"   ","explanation":"oops"}
+                """.formatted(SECURITY_PATH);
+        ChatModel stubModel = mock(ChatModel.class);
+        when(stubModel.call(any(Prompt.class)))
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(blankPatchJson)))));
+
+        AiRefactorAgent aiRefactorAgent = new AiRefactorAgent(ChatClient.builder(stubModel), new ObjectMapper());
+        AiRepairPipelineStep repairStep = new AiRepairPipelineStep(aiRefactorAgent, gitService);
+
+        MigrationOrchestratorService.PipelineHooks hooks = new MigrationOrchestratorService.PipelineHooks(
+                (repo, plan) -> {},
+                repairStep,
+                MigrationOrchestratorService.PipelineHooks.noop().reviewer(),
+                MigrationOrchestratorService.PipelineHooks.noop().prCreator()
+        );
+
+        TestRunner alwaysFailTests = (repo, javaVersion) -> javaVersion == 8
+                ? new TestRunResult(true, true, 1, 0, 50L, List.of(), List.of())
+                : new TestRunResult(
+                        true, false, 1, 1, 50L,
+                        List.of(),
+                        List.of(new TestFailure("com.legacy.employee.SecurityTest", "testAuth", "fail",
+                                "at com.legacy.employee.config.SecurityConfig.configure(SecurityConfig.java:10)"))
+                );
+
+        MigrationPlan plan = new MigrationPlan(List.of(new MigrationStep(
+                1, "Migrate SecurityConfig", StepStrategy.AI_SEMANTIC_REFACTOR, "Fix SecurityConfig", List.of(SECURITY_PATH)
+        )));
+
+        MigrationOrchestratorService orchestrator = new MigrationOrchestratorService(
+                new MockCodeScanner(),
+                alwaysFailTests,
+                manifest -> plan,
+                hooks,
+                1
+        );
+
+        MigrationRunReport report = orchestrator.run(workspace);
+
+        assertEquals(OrchestratorState.NEEDS_HUMAN_REVIEW, report.finalState());
+        assertEquals(1, report.repairAttempts());
+        assertEquals(baselineSha, gitService.headCommitSha(workspace));
+        assertEquals(original, Files.readString(workspace.resolve(SECURITY_PATH)).replace("\r\n", "\n"));
+    }
 }

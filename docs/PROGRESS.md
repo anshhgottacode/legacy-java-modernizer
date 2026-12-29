@@ -3,15 +3,24 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 8 — *Benchmarking, Documentation & Interview Defense* (**Partner A Complete on `feat/benchmark-week8`, ready for final PR**)
-- **Project Status:** All 8 weeks complete (**Partner A** ready to merge Week 8 PR; **Partner B** ready for final role-swap mock interview & sign-off)
+- **Last Completed Week:** Week 8 — *Benchmarking, Documentation & Interview Defense* (**Partner A merged on `main` #13 `c2238f4`; Partner B Complete on `feat/partner-b-week8`, ready for final PR**)
+- **Project Status:** **All 8 weeks complete** — both partners signed off (cross-PR review, ablation benchmarks, live GitHub PR, HTML report, docs, ADRs `ADR-001`–`ADR-020`, and dual-partner interview defense packet complete)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 8 Status (`Partner A Complete` on `feat/benchmark-week8`, ready for PR)
+## Week 8 Status (`Complete` — Partner A merged #13 `c2238f4`; Partner B ready for final PR on `feat/partner-b-week8`)
 
-### Completed & Verified (Partner A)
+### Completed & Verified (Partner B — `feat/partner-b-week8`)
+- **Cross-Review of Partner A's PR #13 (`c2238f4`):** Verified `UpgradeCommand` (`--mode` + backward-compatible 3-arg `UpgradeRequest`), `UpgradeExecutionService` (`openrewrite-only` isolation + `llm-only` `pom.xml`-first initial pass), and `OpenRewriteRunner`'s `JAVA_HOME` fallback; noted `defaultOpenRewritePlan()` listing only `["pom.xml"]` explains benign Layer 2 scope warnings on `spring-petclinic`.
+- **Blank-`CodePatch` Hardening (`ADR-020`):**
+  - Updated `AiRepairPipelineStep` to catch `IllegalStateException | IllegalArgumentException` from `aiRefactorAgent.repairFile(...)`, log `WARN`, and guard `gitWorkspaceService.commitPhase(...)` behind `appliedAny` so invalid model patches escalate cleanly to `NEEDS_HUMAN_REVIEW` (with `migration-report.html` intact) without masking infrastructure failures.
+  - Added regression test `AiRepairPipelineStepTest#skipsRepeatedBlankCodePatchAndEscalatesCleanlyWithoutCrashing` (`AiRepairPipelineStepTest`: `6/6` pass).
+- **Documentation & ADR Alignment:** Updated `README.md` and `docs/DEMO_SCRIPT.md` ADR references through `ADR-020`, updated the blank-`CodePatch` limitation note (leaving historical `docs/BENCHMARK_RESULTS.md` evidence untouched), and documented `ADR-020` in `docs/ARCHITECTURE_DECISIONS.md`.
+- **Role-Swap & Section 8 Closeout:** Completed full dual-partner defense packet (Partner B defending `JavaParser`/`AstIntegrityChecker`/`DockerTestRunner`/`SurefireReportParser`/`OpenRewriteRunner`, Partner A defending `Spring AI`/`Ollama`/`ReviewerAgent`/`JGit`/`Picocli CLI`, plus all 6 Section 8 Placement-Ready answers).
+- **Verified Build (`feat/partner-b-week8`):** `mvn -pl modernizer-agents,modernizer-cli -am test -B "-Dtest=!*LiveTest,!*PrototypeTest" "-Dsurefire.failIfNoSpecifiedTests=false"`: **`BUILD SUCCESS` (`04:49 min`, `143` run, `0` failures, `0` errors, `2` flag-gated skips)**: `core`: `9/9`, `scanner`: `22/22`, `sandbox`: `13/13` (**live Docker passed**), `refactor`: `11` (`1` skipped), `git`: `16/16`, `agents`: `47` (`1` skipped), `cli`: `25/25`.
+
+### Completed & Verified (Partner A — Merged PR #13 `c2238f4`)
 - **Day 1 — Hygiene, CLI Ablation Flag & Mode 1 (*OpenRewrite Only*) (`ADR-019`):**
   - Created `feat/benchmark-week8`, untracked `benchmark-repos/legacy-employee-crud/target/` via `git rm -r --cached`, and synced Week 7 merged status (`#11 62c29fe` & `#12 7c7c2b8`) in `docs/PROGRESS.md`.
   - Added `--mode hybrid|openrewrite-only|llm-only` (default `hybrid`) to `UpgradeCommand` / `UpgradeExecutionService` with unit tests in `ModernizerCommandTest` and `UpgradeExecutionServiceTest`.
