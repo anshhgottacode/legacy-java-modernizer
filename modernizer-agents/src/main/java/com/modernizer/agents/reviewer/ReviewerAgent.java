@@ -163,6 +163,7 @@ public class ReviewerAgent {
         for (String disabledAnnotation : report.addedDisabledAnnotations()) {
             blockedReasons.add("Disabled/ignored test added: " + disabledAnnotation);
         }
+        blockedReasons.addAll(report.additionalViolations());
     }
 
     private List<String> checkPlanScope(List<String> changedFiles, MigrationPlan plan) {

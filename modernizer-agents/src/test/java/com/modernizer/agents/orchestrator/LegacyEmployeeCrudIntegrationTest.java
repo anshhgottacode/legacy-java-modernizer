@@ -2,10 +2,10 @@ package com.modernizer.agents.orchestrator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modernizer.agents.planner.MigrationPlannerAgent;
+import com.modernizer.agents.reviewer.AstIntegrityCheckerAdapter;
 import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.agents.reviewer.SemanticDiffReviewer;
 import com.modernizer.agents.reviewer.TestIntegrityChecker;
-import com.modernizer.agents.reviewer.TestIntegrityReport;
 import com.modernizer.core.model.CompilerError;
 import com.modernizer.core.model.MigrationPlan;
 import com.modernizer.core.model.ReviewDecision;
@@ -230,12 +230,36 @@ class LegacyEmployeeCrudIntegrationTest {
             assertEquals(1, ctx.getBeansOfType(GitWorkspaceService.class).size());
             assertEquals(1, ctx.getBeansOfType(AiRepairPipelineStep.class).size());
             assertEquals(1, ctx.getBeansOfType(SemanticDiffReviewer.class).size());
+            assertEquals(1, ctx.getBeansOfType(TestIntegrityChecker.class).size());
+            assertInstanceOf(AstIntegrityCheckerAdapter.class, ctx.getBean(TestIntegrityChecker.class));
             assertEquals(1, ctx.getBeansOfType(ReviewerAgent.class).size());
             assertEquals(1, ctx.getBeansOfType(MigrationOrchestratorService.PipelineHooks.class).size());
             assertInstanceOf(JavaParserCodeScanner.class, ctx.getBean(CodeScanner.class));
             assertInstanceOf(DockerTestRunner.class, ctx.getBean(TestRunner.class));
 
-            // Without a TestIntegrityChecker bean, PipelineHooks.reviewer fails closed.
+            // Partner A's real AstIntegrityChecker blocks missing baseline test files via PipelineHooks.reviewer.
+            MigrationOrchestratorService.PipelineHooks hooks =
+                    ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
+            ReviewDecision blocked = hooks.reviewer().review(
+                    tempDir,
+                    new com.modernizer.core.model.MigrationManifest(
+                            "repo", "8", "2.7.18", List.of(), 5,
+                            Map.of("src/test/java/MissingTest.java", 3)
+                    ),
+                    new MigrationPlan(List.of()),
+                    new TestRunResult(true, true, 5, 0, 10L, List.of(), List.of())
+            );
+            assertFalse(blocked.approved());
+            assertEquals(RiskLevel.HIGH, blocked.riskLevel());
+            assertTrue(blocked.blockedReasons().stream().anyMatch(r -> r.contains("Test file deleted")));
+            assertTrue(blocked.blockedReasons().stream().anyMatch(r -> r.contains("Test count dropped: 5 -> 0")));
+        });
+
+        // A custom TestIntegrityChecker bean overrides the default AstIntegrityCheckerAdapter.
+        runner.withBean(
+                TestIntegrityChecker.class,
+                () -> (repo, manifest) -> null
+        ).run(ctx -> {
             MigrationOrchestratorService.PipelineHooks hooks =
                     ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
             ReviewDecision decision = hooks.reviewer().review(
@@ -247,23 +271,6 @@ class LegacyEmployeeCrudIntegrationTest {
             assertFalse(decision.approved());
             assertEquals(RiskLevel.HIGH, decision.riskLevel());
             assertTrue(decision.blockedReasons().getFirst().contains("returned no report"));
-        });
-
-        // When a TestIntegrityChecker bean is registered, ReviewerAgent picks it up automatically.
-        runner.withBean(
-                TestIntegrityChecker.class,
-                () -> (repo, manifest) -> new TestIntegrityReport(0, Map.of(), List.of(), List.of())
-        ).run(ctx -> {
-            MigrationOrchestratorService.PipelineHooks hooks =
-                    ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
-            ReviewDecision decision = hooks.reviewer().review(
-                    tempDir,
-                    new com.modernizer.core.model.MigrationManifest("repo", "8", "2.7.18", List.of(), 0, Map.of()),
-                    new MigrationPlan(List.of()),
-                    new TestRunResult(true, true, 0, 0, 10L, List.of(), List.of())
-            );
-            assertTrue(decision.approved());
-            assertEquals(RiskLevel.LOW, decision.riskLevel());
         });
     }
 

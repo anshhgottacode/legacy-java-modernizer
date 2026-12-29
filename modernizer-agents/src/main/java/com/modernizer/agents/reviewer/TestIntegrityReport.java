@@ -12,7 +12,8 @@ public record TestIntegrityReport(
         int currentTestCount,
         Map<String, Integer> currentAssertionsPerTestFile,
         List<String> removedTestMethods,
-        List<String> addedDisabledAnnotations
+        List<String> addedDisabledAnnotations,
+        List<String> additionalViolations
 ) {
     public TestIntegrityReport {
         currentAssertionsPerTestFile = currentAssertionsPerTestFile == null
@@ -22,5 +23,15 @@ public record TestIntegrityReport(
         addedDisabledAnnotations = addedDisabledAnnotations == null
                 ? List.of()
                 : List.copyOf(addedDisabledAnnotations);
+        additionalViolations = additionalViolations == null ? List.of() : List.copyOf(additionalViolations);
+    }
+
+    public TestIntegrityReport(
+            int currentTestCount,
+            Map<String, Integer> currentAssertionsPerTestFile,
+            List<String> removedTestMethods,
+            List<String> addedDisabledAnnotations
+    ) {
+        this(currentTestCount, currentAssertionsPerTestFile, removedTestMethods, addedDisabledAnnotations, List.of());
     }
 }

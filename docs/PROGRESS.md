@@ -39,7 +39,8 @@
   - Live verdicts observed (`ReviewerAgentLiveTest` **`4/4` pass**, `35.65 s`): clean Security 6 → `approved=true, MEDIUM`; `/api/employees/**` `permitAll()` widening → `approved=false, HIGH`; deleted/disabled `@Test` + assertion drop → `approved=false, HIGH`; `ADMIN → USER` downgrade → `approved=false, HIGH`.
   - `AiRepairOrchestratorLiveTest` **`1/1` pass** (`178.2 s`): `approved=true, riskLevel=MEDIUM`.
 - **Day 5 — Week 6 Integration & Closeout:**
-  - Rebased `feat/reviewer-week6` onto Partner A's `origin/main` (`dac0ffc`), wired Partner A's real `AstIntegrityChecker` into `ModernizerPipelineConfig` via `AstIntegrityCheckerAdapter` (preserving `ReviewerAgent`'s fail-closed `null`-report guarantee), and verified end-to-end integration tests.
+  - Rebased `feat/reviewer-week6` onto Partner A's `origin/main` (`dac0ffc`), wired Partner A's real `AstIntegrityChecker` into `ModernizerPipelineConfig` via `AstIntegrityCheckerAdapter` (preserving `ReviewerAgent`'s fail-closed `null`-report guarantee), and added `AstIntegrityCheckerAdapterTest` (`2/2` pass).
+  - Verified combined Week 6 Partner A + B suite (`mvn -pl modernizer-scanner,modernizer-sandbox,modernizer-agents,modernizer-cli -am ... test -B`): **`BUILD SUCCESS` (`24.040 s`, `0` failures, `0` errors; `AstIntegrityCheckerTest`: `8/8`, `CompilerErrorLogParserTest`: `4/4`, `agents` subset: `44` run / `1` flag-gated live skip incl. `AstIntegrityCheckerAdapterTest`: `2/2`, `ReviewerAgentTest`: `9/9`, `SemanticDiffReviewerTest`: `7/7`, `LegacyEmployeeCrudIntegrationTest`: `2/2`, `modernizer-cli`: `SUCCESS`)**.
   - Documented `ADR-016` in `docs/ARCHITECTURE_DECISIONS.md`.
 
 ### Handoff Notes for Week 7
