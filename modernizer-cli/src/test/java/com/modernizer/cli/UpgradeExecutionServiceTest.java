@@ -1,5 +1,6 @@
 package com.modernizer.cli;
 
+import com.modernizer.cli.UpgradeCommand.ExecutionMode;
 import com.modernizer.cli.UpgradeCommand.UpgradeRequest;
 import com.modernizer.cli.report.HtmlReportGenerator;
 import com.modernizer.cli.report.MetricsCollector;
@@ -427,5 +428,89 @@ class UpgradeExecutionServiceTest {
         assertTrue(html.contains("NEEDS_HUMAN_REVIEW"));
         assertTrue(html.contains("COMPILE_FAIL"));
         assertTrue(html.contains("NOT_RUN"));
+    }
+
+    @Test
+    void openRewriteOnlyModeSkipsPlannerAndUsesZeroRetries(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("ow-only-app");
+        Files.createDirectories(sourceDir);
+        Files.writeString(sourceDir.resolve("pom.xml"), "<project/>\n");
+
+        AtomicInteger plannerCalls = new AtomicInteger();
+        AtomicInteger jdk21Runs = new AtomicInteger();
+        TestRunner runner = (repo, javaVersion) -> {
+            if (javaVersion == 21) {
+                jdk21Runs.incrementAndGet();
+                return new TestRunResult(false, false, 0, 0, 300L, List.of(), List.of());
+            }
+            return new TestRunResult(true, true, 2, 0, 400L, List.of(), List.of());
+        };
+
+        ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+        UpgradeExecutionService service = new UpgradeExecutionService(
+                repo -> new MigrationManifest(repo.toString(), "8", "2.7.18", List.of(), 2, Map.of()),
+                runner,
+                manifest -> {
+                    plannerCalls.incrementAndGet();
+                    throw new AssertionError("Planner must be skipped in openrewrite-only mode");
+                },
+                new GitWorkspaceService(),
+                new GitHubPrService(),
+                new AstIntegrityChecker(),
+                null,
+                null,
+                null,
+                () -> "unused",
+                new PrintStream(outBytes),
+                new PrintStream(new ByteArrayOutputStream())
+        );
+
+        int exitCode = service.execute(
+                new UpgradeRequest(sourceDir.toString(), false, 4, ExecutionMode.OPENREWRITE_ONLY)
+        );
+
+        assertEquals(CommandLine.ExitCode.SOFTWARE, exitCode);
+        assertEquals(0, plannerCalls.get());
+        assertEquals(1, jdk21Runs.get());
+        String output = outBytes.toString();
+        assertTrue(output.contains("Mode: openrewrite-only | maxRetries=0"));
+        assertTrue(output.contains("repairAttempts=0"));
+        assertTrue(output.contains("aiRepair=none, semanticReviewer=none"));
+    }
+
+    @Test
+    void llmOnlyModeRunsPlannerAndLogsOpenRewriteDisabled(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("llm-only-app");
+        Files.createDirectories(sourceDir);
+        Files.writeString(sourceDir.resolve("pom.xml"), "<project/>\n");
+
+        AtomicInteger plannerCalls = new AtomicInteger();
+        ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+        UpgradeExecutionService service = new UpgradeExecutionService(
+                repo -> new MigrationManifest(repo.toString(), "8", "2.7.18", List.of(), 0, Map.of()),
+                (repo, javaVersion) -> new TestRunResult(true, true, 0, 0, 200L, List.of(), List.of()),
+                manifest -> {
+                    plannerCalls.incrementAndGet();
+                    return new MigrationPlan(List.of());
+                },
+                new GitWorkspaceService(),
+                new GitHubPrService(),
+                new AstIntegrityChecker(),
+                null,
+                null,
+                null,
+                () -> "unused",
+                new PrintStream(outBytes),
+                new PrintStream(new ByteArrayOutputStream())
+        );
+
+        int exitCode = service.execute(
+                new UpgradeRequest(sourceDir.toString(), false, 2, ExecutionMode.LLM_ONLY)
+        );
+
+        assertEquals(CommandLine.ExitCode.OK, exitCode);
+        assertEquals(1, plannerCalls.get());
+        assertTrue(outBytes.toString().contains("Mode: llm-only | maxRetries=2"));
+        assertTrue(outBytes.toString().contains("openRewrite=none"));
     }
 }

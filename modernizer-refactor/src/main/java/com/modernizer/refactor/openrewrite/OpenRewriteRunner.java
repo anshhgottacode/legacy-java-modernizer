@@ -201,6 +201,15 @@ public final class OpenRewriteRunner {
         request.setErrorHandler(line -> appendLine(logBuffer, line));
 
         resolveMavenExecutable(normalizedRepo).ifPresent(exec -> request.setMavenExecutable(exec.toFile()));
+        // Target repos with mvnw.cmd require JAVA_HOME; fall back to the running JVM home when unset.
+        String envJavaHome = System.getenv("JAVA_HOME");
+        String runtimeJavaHome = System.getProperty("java.home");
+        if ((envJavaHome == null || envJavaHome.isBlank()) && runtimeJavaHome != null && !runtimeJavaHome.isBlank()) {
+            Path javaHomePath = Path.of(runtimeJavaHome.trim());
+            if (Files.isDirectory(javaHomePath)) {
+                request.setJavaHome(javaHomePath.toFile());
+            }
+        }
         return request;
     }
 

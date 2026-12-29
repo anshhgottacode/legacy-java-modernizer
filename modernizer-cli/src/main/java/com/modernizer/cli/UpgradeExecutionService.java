@@ -14,15 +14,19 @@ import com.modernizer.agents.planner.MigrationPlannerAgent;
 import com.modernizer.agents.reviewer.AstIntegrityCheckerAdapter;
 import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.agents.reviewer.SemanticDiffReviewer;
+import com.modernizer.cli.UpgradeCommand.ExecutionMode;
 import com.modernizer.cli.UpgradeCommand.UpgradeRequest;
 import com.modernizer.cli.report.HtmlReportGenerator;
 import com.modernizer.cli.report.MetricsCollector;
 import com.modernizer.cli.report.MigrationMetrics;
 import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.metrics.LlmUsageTracker.LlmUsageSnapshot;
+import com.modernizer.core.model.CodeIssue;
 import com.modernizer.core.model.MigrationManifest;
 import com.modernizer.core.model.MigrationPlan;
+import com.modernizer.core.model.MigrationStep;
 import com.modernizer.core.model.ReviewDecision;
+import com.modernizer.core.model.StepStrategy;
 import com.modernizer.core.model.TestRunResult;
 import com.modernizer.core.port.CodeScanner;
 import com.modernizer.core.port.TestRunner;
@@ -31,6 +35,7 @@ import com.modernizer.git.GitHubPrService.CreatedPullRequest;
 import com.modernizer.git.GitHubPrService.GitHubRepo;
 import com.modernizer.git.GitHubPrService.PullRequestSummary;
 import com.modernizer.git.GitWorkspaceService;
+import com.modernizer.refactor.ai.AiRefactorAgent;
 import com.modernizer.refactor.openrewrite.OpenRewriteRunner;
 import com.modernizer.scanner.AstIntegrityChecker;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,6 +46,9 @@ import picocli.CommandLine;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -65,6 +73,7 @@ public class UpgradeExecutionService {
     private final GitHubPrService gitHubPrService;
     private final AstIntegrityChecker astIntegrityChecker;
     private final OpenRewriteRunner openRewriteRunner;
+    private final AiRefactorAgent aiRefactorAgent;
     private final AiRepairPipelineStep aiRepairStep;
     private final SemanticDiffReviewer semanticDiffReviewer;
     private final LlmUsageTracker usageTracker;
@@ -83,6 +92,7 @@ public class UpgradeExecutionService {
             GitWorkspaceService gitWorkspaceService,
             GitHubPrService gitHubPrService,
             ObjectProvider<OpenRewriteRunner> openRewriteRunnerProvider,
+            ObjectProvider<AiRefactorAgent> aiRefactorAgentProvider,
             ObjectProvider<AiRepairPipelineStep> aiRepairStepProvider,
             ObjectProvider<SemanticDiffReviewer> semanticDiffReviewerProvider,
             ObjectProvider<LlmUsageTracker> usageTrackerProvider
@@ -95,6 +105,7 @@ public class UpgradeExecutionService {
                 gitHubPrService,
                 new AstIntegrityChecker(),
                 openRewriteRunnerProvider.getIfAvailable(),
+                aiRefactorAgentProvider.getIfAvailable(),
                 aiRepairStepProvider.getIfAvailable(),
                 semanticDiffReviewerProvider.getIfAvailable(),
                 usageTrackerProvider.getIfAvailable(),
@@ -129,6 +140,7 @@ public class UpgradeExecutionService {
                 gitHubPrService,
                 astIntegrityChecker,
                 openRewriteRunner,
+                null,
                 aiRepairStep,
                 semanticDiffReviewer,
                 null,
@@ -159,6 +171,46 @@ public class UpgradeExecutionService {
             PrintStream out,
             PrintStream err
     ) {
+        this(
+                codeScanner,
+                testRunner,
+                planner,
+                gitWorkspaceService,
+                gitHubPrService,
+                astIntegrityChecker,
+                openRewriteRunner,
+                null,
+                aiRepairStep,
+                semanticDiffReviewer,
+                usageTracker,
+                metricsCollector,
+                reportGenerator,
+                reportOutputPath,
+                githubTokenSupplier,
+                out,
+                err
+        );
+    }
+
+    UpgradeExecutionService(
+            CodeScanner codeScanner,
+            TestRunner testRunner,
+            Function<MigrationManifest, MigrationPlan> planner,
+            GitWorkspaceService gitWorkspaceService,
+            GitHubPrService gitHubPrService,
+            AstIntegrityChecker astIntegrityChecker,
+            OpenRewriteRunner openRewriteRunner,
+            AiRefactorAgent aiRefactorAgent,
+            AiRepairPipelineStep aiRepairStep,
+            SemanticDiffReviewer semanticDiffReviewer,
+            LlmUsageTracker usageTracker,
+            MetricsCollector metricsCollector,
+            HtmlReportGenerator reportGenerator,
+            Path reportOutputPath,
+            Supplier<String> githubTokenSupplier,
+            PrintStream out,
+            PrintStream err
+    ) {
         this.codeScanner = Objects.requireNonNull(codeScanner, "codeScanner must not be null");
         this.testRunner = Objects.requireNonNull(testRunner, "testRunner must not be null");
         this.planner = Objects.requireNonNull(planner, "planner must not be null");
@@ -166,6 +218,7 @@ public class UpgradeExecutionService {
         this.gitHubPrService = Objects.requireNonNull(gitHubPrService, "gitHubPrService must not be null");
         this.astIntegrityChecker = Objects.requireNonNull(astIntegrityChecker, "astIntegrityChecker must not be null");
         this.openRewriteRunner = openRewriteRunner;
+        this.aiRefactorAgent = aiRefactorAgent;
         this.aiRepairStep = aiRepairStep;
         this.semanticDiffReviewer = semanticDiffReviewer;
         this.usageTracker = usageTracker;
@@ -224,16 +277,29 @@ public class UpgradeExecutionService {
 
         // Snapshot pre-existing @Disabled/@Ignore counts so repos like spring-petclinic
         // do not trigger false-positive TEST_DISABLED blocks post-migration.
+        ExecutionMode mode = request.mode();
         Map<String, Integer> baselineDisabled = astIntegrityChecker.countDisabledPerFile(workspace);
+        SemanticDiffReviewer activeSemanticReviewer = mode == ExecutionMode.OPENREWRITE_ONLY
+                ? null
+                : semanticDiffReviewer;
         ReviewerAgent reviewerAgent = new ReviewerAgent(
                 new AstIntegrityCheckerAdapter(astIntegrityChecker, baselineDisabled),
                 gitWorkspaceService,
-                semanticDiffReviewer
+                activeSemanticReviewer
         );
 
-        BiConsumer<Path, MigrationPlan> deterministicRefactor =
-                AgentsDefaultConfig.deterministicRefactorHook(openRewriteRunner, gitWorkspaceService);
-        RepairStep repairStep = aiRepairStep == null
+        MigrationManifest[] capturedManifest = new MigrationManifest[1];
+        Function<MigrationManifest, MigrationPlan> activePlanner = mode == ExecutionMode.OPENREWRITE_ONLY
+                ? manifest -> defaultOpenRewritePlan()
+                : manifest -> {
+                    capturedManifest[0] = manifest;
+                    return planner.apply(manifest);
+                };
+        BiConsumer<Path, MigrationPlan> deterministicRefactor = mode == ExecutionMode.LLM_ONLY
+                ? llmOnlyInitialRefactorHook(capturedManifest)
+                : AgentsDefaultConfig.deterministicRefactorHook(openRewriteRunner, gitWorkspaceService);
+        int effectiveMaxRetries = mode == ExecutionMode.OPENREWRITE_ONLY ? 0 : request.maxRetries();
+        RepairStep repairStep = mode == ExecutionMode.OPENREWRITE_ONLY || aiRepairStep == null
                 ? (repo, plan, failure, attempt) -> {}
                 : aiRepairStep;
         ReviewStep reviewStep = reviewerAgent::review;
@@ -260,17 +326,18 @@ public class UpgradeExecutionService {
         MigrationOrchestratorService orchestrator = new MigrationOrchestratorService(
                 codeScanner,
                 testRunner,
-                planner,
+                activePlanner,
                 hooks,
-                request.maxRetries()
+                effectiveMaxRetries
         );
 
+        out.printf("Mode: %s | maxRetries=%d%n", mode.cliValue(), effectiveMaxRetries);
         out.printf("Ports: scanner=%s, testRunner=%s, openRewrite=%s, aiRepair=%s, semanticReviewer=%s%n",
                 codeScanner.getClass().getSimpleName(),
                 testRunner.getClass().getSimpleName(),
-                openRewriteRunner == null ? "none" : openRewriteRunner.getClass().getSimpleName(),
-                aiRepairStep == null ? "none" : aiRepairStep.getClass().getSimpleName(),
-                semanticDiffReviewer == null ? "none" : semanticDiffReviewer.getClass().getSimpleName());
+                mode == ExecutionMode.LLM_ONLY || openRewriteRunner == null ? "none" : openRewriteRunner.getClass().getSimpleName(),
+                mode == ExecutionMode.OPENREWRITE_ONLY || aiRepairStep == null ? "none" : aiRepairStep.getClass().getSimpleName(),
+                activeSemanticReviewer == null ? "none" : activeSemanticReviewer.getClass().getSimpleName());
 
         if (usageTracker != null) {
             usageTracker.reset();
@@ -316,6 +383,67 @@ public class UpgradeExecutionService {
         } finally {
             writeHtmlReport(request.repo(), workspace, report, prUrl);
         }
+    }
+
+    private BiConsumer<Path, MigrationPlan> llmOnlyInitialRefactorHook(MigrationManifest[] capturedManifest) {
+        return (repo, plan) -> {
+            if (aiRefactorAgent == null || capturedManifest[0] == null) {
+                return;
+            }
+            Map<String, List<String>> issuesByFile = new LinkedHashMap<>();
+            for (CodeIssue issue : capturedManifest[0].issues()) {
+                if (issue.filePath() == null || issue.filePath().isBlank()) {
+                    continue;
+                }
+                String normalized = issue.filePath().replace('\\', '/');
+                issuesByFile.computeIfAbsent(normalized, k -> new ArrayList<>())
+                        .add("[" + issue.category() + "] " + issue.description());
+            }
+            // Ensure pom.xml is migrated first so the repo targets Java 21 / Spring Boot 3.4 before JDK 21 tests run.
+            List<String> orderedFiles = new ArrayList<>();
+            if (issuesByFile.containsKey("pom.xml")) {
+                orderedFiles.add("pom.xml");
+            }
+            for (String file : issuesByFile.keySet()) {
+                if (!"pom.xml".equals(file)) {
+                    orderedFiles.add(file);
+                }
+            }
+            TestRunResult emptyResult = new TestRunResult(false, false, 0, 0, 0L, List.of(), List.of());
+            for (String relativeFile : orderedFiles) {
+                String guidance = "Migrate this file directly from Java 8 / Spring Boot 2.x to Java 21 / Spring Boot 3.4 "
+                        + "(without OpenRewrite). Detected issues:\n- "
+                        + String.join("\n- ", issuesByFile.get(relativeFile));
+                try {
+                    aiRefactorAgent.repairFile(repo, relativeFile, emptyResult, guidance);
+                    out.println("  [llm-only] patched " + relativeFile);
+                } catch (RuntimeException ex) {
+                    err.println("  [llm-only] WARNING: failed to patch " + relativeFile + ": " + ex.getMessage());
+                }
+            }
+            if (Files.isDirectory(repo.resolve(".git"))) {
+                gitWorkspaceService.commitPhase(repo, "refactor(llm-only): initial LLM migration");
+            }
+        };
+    }
+
+    private static MigrationPlan defaultOpenRewritePlan() {
+        return new MigrationPlan(List.of(
+                new MigrationStep(
+                        1,
+                        "Upgrade project to Java 21",
+                        StepStrategy.OPENREWRITE_RECIPE,
+                        OpenRewriteRunner.RECIPE_UPGRADE_TO_JAVA_21,
+                        List.of("pom.xml")
+                ),
+                new MigrationStep(
+                        2,
+                        "Upgrade Spring Boot to 3.4",
+                        StepStrategy.OPENREWRITE_RECIPE,
+                        OpenRewriteRunner.RECIPE_UPGRADE_SPRING_BOOT_3_4,
+                        List.of("pom.xml")
+                )
+        ));
     }
 
     private void writeHtmlReport(String repoTarget, Path workspace, MigrationRunReport report, String prUrl) {

@@ -3,13 +3,40 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 7 — *CLI, GitHub PR Automation & Metrics Report* (**Partner B merged on `main`: #11 `62c29fe`; Partner A complete on `feat/metrics-report-week7`, ready for PR**)
-- **Next Active Week:** **Week 8** — *Benchmarking, Documentation & Interview Defense* (4-repo ablation table, architecture diagram + README, 2-min demo video, role-swap mock interview)
+- **Last Completed Week:** Week 8 — *Benchmarking, Documentation & Interview Defense* (**Partner A Complete on `feat/benchmark-week8`, ready for final PR**)
+- **Project Status:** All 8 weeks complete (**Partner A** ready to merge Week 8 PR; **Partner B** ready for final role-swap mock interview & sign-off)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 7 Status (`Partner B Merged on main #11 62c29fe`; Partner A Complete on `feat/metrics-report-week7`)
+## Week 8 Status (`Partner A Complete` on `feat/benchmark-week8`, ready for PR)
+
+### Completed & Verified (Partner A)
+- **Day 1 — Hygiene, CLI Ablation Flag & Mode 1 (*OpenRewrite Only*) (`ADR-019`):**
+  - Created `feat/benchmark-week8`, untracked `benchmark-repos/legacy-employee-crud/target/` via `git rm -r --cached`, and synced Week 7 merged status (`#11 62c29fe` & `#12 7c7c2b8`) in `docs/PROGRESS.md`.
+  - Added `--mode hybrid|openrewrite-only|llm-only` (default `hybrid`) to `UpgradeCommand` / `UpgradeExecutionService` with unit tests in `ModernizerCommandTest` and `UpgradeExecutionServiceTest`.
+  - Fixed Windows `mvnw.cmd` failure (`Error: JAVA_HOME not found in your environment.`) by falling back to `System.getProperty("java.home")` inside `OpenRewriteRunner.buildInvocationRequest(...)` (`OpenRewriteRunnerTest` updated).
+  - Ran Mode 1 live across all 4 benchmarks: `spring-petclinic` **`COMPLETED (41/41, MEDIUM, 0 tokens)`**; `legacy-employee-crud` (`0/5` runtime crash), `legacy-security-portal` (`0/7` runtime crash), `legacy-jdk8-apis` (`COMPILE_FAIL`, `48` errors).
+- **Day 2 — Mode 2 (*Ollama Only*) & Mode 3 (*Hybrid*) Live Runs:**
+  - Caught & fixed vacuous Mode 2 false pass (skipping OpenRewrite left `pom.xml` at `1.8 / 2.7.18`): added real LLM-only initial refactor pass (`pom.xml` first, then each flagged file) in `UpgradeExecutionService`.
+  - Completed full **4-repo × 3-mode ablation matrix** in `docs/BENCHMARK_RESULTS.md`:
+    - `legacy-employee-crud`: Hybrid cut tokens **`25%`** (`9,738` vs `12,989`), completion tokens **`60%`**, calls **`50%`**, and LLM inference **`2.6×` faster** (`63.94 s` vs `165.77 s`).
+    - `legacy-jdk8-apis`: Hybrid cut tokens **`23%`** (`13,305` vs `17,213`), calls **`27%`**, and LLM inference **`1.4×` faster** (`124.85 s` vs `178.48 s`), dropping compile errors `48 → 36`.
+    - `spring-petclinic`: Mode 2 timed out `26+ min` on file 1/15 (`376`-line `pom.xml`, default `4096`-token context); Mode 3 **`COMPLETED (41/41)` in `13:05` using just `2` Ollama calls / `4,292` tokens / `70.13 s` / `$0.00`**.
+    - Recorded honest local-7B limits: blank `CodePatch` abort on `legacy-security-portal` Mode 3 attempt 1, missing `jakarta.xml.bind` dependency repair, hallucinated recipe IDs caught by fallback, and Layer 2 scope warnings on OpenRewrite edits.
+- **Day 3 — Live GitHub Demo PR & Archived HTML Report:**
+  - Ran `modernizer-cli` against `https://github.com/anshhgottacode/petclinic-modernizer-demo.git` (`COMPLETED`, `41/41 → 41/41`, `230.39 s → 132.58 s` = **`42%` faster** Maven build on JDK 21, `approved=true, risk=MEDIUM`, `2` calls / `4,292` tokens / `69.78 s` / `$0.00`).
+  - Verified JGit `RemoteRefUpdate.Status` cleanly caught GitHub's PAT `workflow`-scope rejection (OpenRewrite updated `.github/workflows/maven-build.yml` JDK `11 → 21`). Pushed finished commit `5c116b3` to open live PR: **https://github.com/anshhgottacode/petclinic-modernizer-demo/pull/1**.
+  - Archived report at `docs/reports/spring-petclinic-hybrid-report.html` (`13,873` bytes, secret-scanned clean).
+- **Day 4 — Repository Documentation & Demo Script:**
+  - Authored root `README.md` (Mermaid architecture flowchart, module table, verified 4×3 ablation matrix, PowerShell quickstart, honest known limitations, team split) and `docs/DEMO_SCRIPT.md` (120-second beat-by-beat screen-recording script).
+- **Day 5 — Clean Reactor Build & Closeout:**
+  - `mvn clean package -B "-Dtest=!*LiveTest,!*PrototypeTest" "-Dsurefire.failIfNoSpecifiedTests=false"`: **`BUILD SUCCESS` (`03:26 min`, `142` run, `0` failures, `0` errors, `2` flag-gated skips)**: `core`: `9/9`, `scanner`: `22/22`, `sandbox`: `13/13` (**live Docker passed**), `refactor`: `11` (`1` skipped), `git`: `16/16`, `agents`: `46` (`1` skipped), `cli`: `25/25`.
+  - Documented `ADR-019` in `docs/ARCHITECTURE_DECISIONS.md`.
+
+---
+
+## Week 7 Status (`Complete` — Both Partners Merged on `main`: #11 `62c29fe` & #12 `7c7c2b8`)
 
 ### Completed & Verified (Partner A)
 - **Day 1 — `modernizer-core` `LlmUsageTracker` & Agent Telemetry (`ADR-018`):**
@@ -262,9 +289,9 @@
 
 ---
 
-## Next Week Entry Scope: Week 8 — Benchmarking, Documentation & Interview Defense
-- **Partner A + B Together (Week 8):**
-  - Run the 4-repo ablation experiment (`legacy-employee-crud`, `legacy-security-portal`, `legacy-jdk8-apis`, `spring-petclinic`) across 3 modes: OpenRewrite-only, Ollama-only, and Hybrid pipeline.
-  - Capture a live `--open-pr` run with Docker Desktop + Ollama + `GITHUB_TOKEN` (saving the real PR URL and generated `migration-report.html`).
-  - Polish GitHub `README.md` with architecture diagram, verified metrics table, `docs/ARCHITECTURE_DECISIONS.md` (`ADR-001`–`ADR-018`), and a 2-minute demo video.
-  - Run the 2-hour role-swap mock interview using the Section 8 checklist in `legacy_java_modernizer_manual.md`.
+## Post-Week-8 Future Enhancements (Optional Backlog)
+- Catch invalid/blank `CodePatch` exceptions inside `AiRepairPipelineStep` and escalate cleanly to `NEEDS_HUMAN_REVIEW` with an HTML report instead of aborting.
+- Add Maven dependency injection handling for removed JDK 8 APIs (`jakarta.xml.bind-api`, `jaxb-runtime`).
+- Filter OpenRewrite-modified files (or optionally exclude `.github/workflows/*.yml`) so Layer 2 scope warnings stay minimal and PATs don't require `workflow` scope.
+- Record & upload the 2-minute demo video from `docs/DEMO_SCRIPT.md` and link it at the top of `README.md`.
+- Complete the 2-hour Partner A ↔ Partner B role-swap mock interview.

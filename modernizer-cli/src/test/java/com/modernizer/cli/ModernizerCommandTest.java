@@ -1,5 +1,6 @@
 package com.modernizer.cli;
 
+import com.modernizer.cli.UpgradeCommand.ExecutionMode;
 import com.modernizer.cli.UpgradeCommand.UpgradeRequest;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -129,6 +130,24 @@ class ModernizerCommandTest {
         assertTrue(out.toString().contains("--repo"));
         assertTrue(out.toString().contains("--open-pr"));
         assertTrue(out.toString().contains("--max-retries"));
+        assertTrue(out.toString().contains("--mode"));
+    }
+
+    @Test
+    void parsesExecutionModeFlagsAndRejectsInvalidMode() {
+        AtomicReference<UpgradeRequest> captured = new AtomicReference<>();
+        CommandLine cmd = createCommandLine(captured);
+
+        assertEquals(CommandLine.ExitCode.OK, cmd.execute("upgrade", "--repo", "r", "--mode", "openrewrite-only"));
+        assertEquals(ExecutionMode.OPENREWRITE_ONLY, captured.get().mode());
+
+        assertEquals(CommandLine.ExitCode.OK, cmd.execute("upgrade", "--repo", "r", "--mode", "LLM-ONLY"));
+        assertEquals(ExecutionMode.LLM_ONLY, captured.get().mode());
+
+        StringWriter err = new StringWriter();
+        cmd.setErr(new PrintWriter(err));
+        assertEquals(CommandLine.ExitCode.USAGE, cmd.execute("upgrade", "--repo", "r", "--mode", "invalid"));
+        assertTrue(err.toString().contains("--mode"));
     }
 
     private static CommandLine createCommandLine(AtomicReference<UpgradeRequest> captured) {
