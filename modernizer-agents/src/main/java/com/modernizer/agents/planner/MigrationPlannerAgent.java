@@ -2,12 +2,20 @@ package com.modernizer.agents.planner;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.model.MigrationManifest;
 import com.modernizer.core.model.MigrationPlan;
 import com.modernizer.core.model.MigrationStep;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.TimeUnit;
 
 import java.util.Comparator;
 import java.util.List;
@@ -50,11 +58,34 @@ public class MigrationPlannerAgent {
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final BeanOutputConverter<MigrationPlan> outputConverter;
+    private final LlmUsageTracker usageTracker;
 
     public MigrationPlannerAgent(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper) {
+        this(chatClientBuilder, objectMapper, (LlmUsageTracker) null);
+    }
+
+    @Autowired
+    public MigrationPlannerAgent(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            ObjectProvider<LlmUsageTracker> usageTrackerProvider
+    ) {
+        this(
+                chatClientBuilder,
+                objectMapper,
+                usageTrackerProvider == null ? null : usageTrackerProvider.getIfAvailable()
+        );
+    }
+
+    public MigrationPlannerAgent(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            LlmUsageTracker usageTracker
+    ) {
         this.chatClient = Objects.requireNonNull(chatClientBuilder, "chatClientBuilder must not be null").build();
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.outputConverter = new BeanOutputConverter<>(MigrationPlan.class, this.objectMapper);
+        this.usageTracker = usageTracker;
     }
 
     /**
@@ -76,11 +107,13 @@ public class MigrationPlannerAgent {
         RuntimeException lastError = null;
 
         for (int attempt = 1; attempt <= MAX_PARSE_ATTEMPTS; attempt++) {
-            String rawResponse = chatClient.prompt()
+            long startNanos = System.nanoTime();
+            ChatResponse response = chatClient.prompt()
                     .system(SYSTEM_PROMPT)
                     .user(prompt)
                     .call()
-                    .content();
+                    .chatResponse();
+            String rawResponse = extractContentAndRecord(response, startNanos);
 
             try {
                 MigrationPlan plan = parsePlan(rawResponse);
@@ -100,6 +133,23 @@ public class MigrationPlannerAgent {
                 "Migration planner failed to produce a valid MigrationPlan after " + MAX_PARSE_ATTEMPTS + " attempts",
                 lastError
         );
+    }
+
+    private String extractContentAndRecord(ChatResponse response, long startNanos) {
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        if (usageTracker != null && response != null) {
+            ChatResponseMetadata metadata = response.getMetadata();
+            Usage usage = metadata == null ? null : metadata.getUsage();
+            int promptTokens = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+            int completionTokens = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+            int totalTokens = usage == null || usage.getTotalTokens() == null ? 0 : usage.getTotalTokens();
+            String model = metadata == null ? null : metadata.getModel();
+            usageTracker.record("MigrationPlannerAgent", model, promptTokens, completionTokens, totalTokens, durationMs);
+        }
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
+            return null;
+        }
+        return response.getResult().getOutput().getText();
     }
 
     private MigrationPlan parsePlan(String rawResponse) {

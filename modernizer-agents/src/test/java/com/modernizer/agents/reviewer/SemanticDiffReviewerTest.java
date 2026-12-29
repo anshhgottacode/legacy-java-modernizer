@@ -1,12 +1,15 @@
 package com.modernizer.agents.reviewer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.model.RiskLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -232,6 +235,45 @@ class SemanticDiffReviewerTest {
         assertTrue(!SemanticDiffReviewer.isHighRiskPath("src/main/java/com/app/controller/EmployeeController.java"));
         assertTrue(!SemanticDiffReviewer.isHighRiskPath("src/test/java/com/app/config/SecurityConfigTest.java"));
         assertTrue(!SemanticDiffReviewer.isHighRiskPath("pom.xml"));
+    }
+
+    @Test
+    void recordsTokenUsageWhenHighRiskDiffIsReviewed() {
+        Usage usage = mock(Usage.class);
+        when(usage.getPromptTokens()).thenReturn(180);
+        when(usage.getCompletionTokens()).thenReturn(60);
+        when(usage.getTotalTokens()).thenReturn(240);
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model("qwen2.5-coder:7b")
+                .usage(usage)
+                .build();
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(
+                        List.of(new Generation(new AssistantMessage(
+                                "{\"riskLevel\":\"LOW\",\"blockingRegressions\":[],\"warnings\":[]}"
+                        ))),
+                        metadata
+                )
+        );
+        LlmUsageTracker tracker = new LlmUsageTracker();
+        SemanticDiffReviewer reviewer = new SemanticDiffReviewer(
+                ChatClient.builder(chatModel),
+                new ObjectMapper(),
+                (repo, file) -> "- .authenticated()\n+ .authenticated()",
+                tracker
+        );
+
+        SemanticReviewResult result = reviewer.review(tempDir, List.of(SECURITY_FILE));
+
+        assertEquals(RiskLevel.LOW, result.riskLevel());
+        LlmUsageTracker.LlmUsageSnapshot snapshot = tracker.snapshot();
+        assertEquals(1, snapshot.callCount());
+        assertEquals(180, snapshot.promptTokens());
+        assertEquals(60, snapshot.completionTokens());
+        assertEquals(240, snapshot.totalTokens());
+        assertEquals("SemanticDiffReviewer", snapshot.calls().get(0).agentName());
+        assertEquals("qwen2.5-coder:7b", snapshot.calls().get(0).model());
     }
 
     private static ChatModel stubChatModel(String firstResponse, String... additionalResponses) {
