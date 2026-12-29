@@ -3,13 +3,42 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 6 — *Reviewer Agent & Anti-Cheating Guardrails* (**Partner A merged on `main` `#9` `dac0ffc`; Partner B integrated on `feat/reviewer-week6`**)
-- **Next Active Week:** **Week 7** — *CLI, GitHub PR Automation & Metrics Report* (`modernizer-cli` Picocli + `GitHubPrService` for Partner B; `MetricsCollector` + Thymeleaf report for Partner A)
+- **Last Completed Week:** Week 7 — *CLI, GitHub PR Automation & Metrics Report* (**Partner B complete on `feat/cli-pr-week7`, ready for PR; Partner A pending `MetricsCollector` + Thymeleaf report**)
+- **Next Active Week:** **Week 8** — *Benchmarking, Documentation & Interview Defense* (4-repo ablation table, architecture diagram + README, 2-min demo video, role-swap mock interview)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 6 Status (`Complete` — Partner A Merged `#9` `dac0ffc`, Partner B Integrated on `feat/reviewer-week6`)
+## Week 7 Status (`Partner B Complete on feat/cli-pr-week7`; Partner A Pending)
+
+### Completed & Verified (Partner B)
+- **Day 1 — `modernizer-cli` Picocli & Non-Web Boot Fat JAR (`ADR-017`):**
+  - Enabled `spring-boot-maven-plugin` (`mainClass = com.modernizer.cli.ModernizerCliApplication`, single parent-managed `repackage` execution) strictly in `modernizer-cli/pom.xml` (`ADR-002`).
+  - Added `info.picocli:picocli:4.7.6`, `spring-boot-starter`, test-scoped `spring-boot-starter-test`, and `modernizer-cli/src/main/resources/application.properties` (`spring.main.web-application-type=none`, `spring.main.banner-mode=off`, Ollama `qwen2.5-coder:7b` defaults).
+  - Built `ModernizerCommand` (root usage exit `2`), `UpgradeCommand` (`--repo`, `--open-pr`, `--max-retries` default `3`, validated non-blank/`>= 0`), and `ModernizerCliApplication` (`CommandLineRunner` + `ExitCodeGenerator`), verified by `ModernizerCommandTest` (`8/8` pass).
+- **Day 2 — `modernizer-git` Branch Push & `GitHubPrService` (`ADR-017`):**
+  - Added `spring-web`, `jackson-databind`, and test-scoped `spring-test` to `modernizer-git/pom.xml` (no Tomcat).
+  - Added 1-arg `GitWorkspaceException(String)` and `GitWorkspaceService.pushBranch(...)` (HTTPS `x-access-token` auth, strict `RemoteRefUpdate.Status` verification treating `OK`/`UP_TO_DATE` as success), `remoteUrl(...)`, and `baselineBranch(...)` (`GitWorkspaceServiceTest`: `11/11` pass incl. bare-repo push + `REJECTED_NONFASTFORWARD`).
+  - Built `GitHubPrService` using Spring `RestClient` (`POST /repos/{owner}/{repo}/pulls`, `X-GitHub-Api-Version: 2022-11-28`, HTTPS/SSH URL parsing, blank-token guard, secret-safe HTTP error wrapping) and `formatPullRequestBody(...)` summarizing OpenRewrite vs AI steps, `ReviewDecision`, and Before vs After metrics (`GitHubPrServiceTest`: `5/5` pass via `MockRestServiceServer`).
+- **Day 3 — End-to-End Orchestrator, `@Disabled` Baseline & Conditional PR Wiring:**
+  - Extracted `AgentsDefaultConfig.deterministicRefactorHook(OpenRewriteRunner, GitWorkspaceService)` (zero behavior change) to share the `Recipe(s) not found:` fallback + phase commit hook without duplication.
+  - Built `UpgradeExecutionService` with fail-fast `--open-pr` checks (`GITHUB_TOKEN` + GitHub remote before Docker/Ollama), URL vs local workspace isolation, `AstIntegrityChecker.countDisabledPerFile(workspace)` fed into `AstIntegrityCheckerAdapter`, runtime `maxRetries` via the 5-arg `MigrationOrchestratorService` constructor, and post-run `pushBranch` + `createPullRequest` only on `COMPLETED` (`UpgradeExecutionServiceTest`: `5/5` pass).
+- **Day 4 — Real `@ComponentScan` Shadowing Fix & Live Verification (`ADR-017`):**
+  - Live fat-JAR smoke test on `benchmark-repos/legacy-employee-crud` caught alphabetical `@ComponentScan` shadowing (`AgentsDefaultConfig` registered Week 3 mocks `4` issues before `PartnerAPortsConfig`).
+  - Excluded `AgentsDefaultConfig` from `@ComponentScan` in `ModernizerCliApplication`, added startup `Ports:` diagnostic logging in `UpgradeExecutionService`, and updated `CliSpringWiringTest` (`1/1` pass) to load `ModernizerCliApplication` directly without manual config ordering.
+  - Re-ran live fat JAR (`upgrade --repo benchmark-repos/legacy-employee-crud --max-retries 2`): confirmed real ports (`JavaParserCodeScanner`, `DockerTestRunner`, `OpenRewriteRunner`, `AiRepairPipelineStep`, `SemanticDiffReviewer`), real `SCAN` (`13` issues), and live JDK 8 Docker `BASELINE_TEST` (~`2m 03s`, entered `Stage PLAN` before a server restart stopped the task & Docker Desktop).
+  - Observed live Ollama tests during Day 4: `AiRepairOrchestratorLiveTest` (`1/1`, `164.7 s`, `approved=true, riskLevel=MEDIUM`), `MigrationOrchestratorLiveTest` (`1/1`, `78.56 s`), `MigrationPlannerLiveTest` (`1/1`, `64.32 s`). *(Live run was cancelled at 300s timer inside `OllamaStructuredOutputPrototypeTest`; `ReviewerAgentLiveTest` was not re-run because reviewer code is unchanged from Week 6.)*
+- **Day 5 — Final Clean Reactor Verification & Closeout:**
+  - `mvn clean package -B "-Dtest=!*LiveTest,!*PrototypeTest" "-Dsurefire.failIfNoSpecifiedTests=false"`: **`BUILD SUCCESS` (`01:02 min`, `126` run, `0` failures, `0` errors, `4` skipped)**: `core`: `7/7`, `scanner`: `22/22`, `sandbox`: `13` (`2` Docker skipped), `refactor`: `10` (`1` flag-gated skipped), `git`: `16/16`, `agents`: `44` (`1` flag-gated skipped), `cli`: `14/14` (single `spring-boot:3.4.1:repackage` pass).
+  - Documented `ADR-017` in `docs/ARCHITECTURE_DECISIONS.md`.
+
+### Remaining / Pending Before Live PR Demo
+- **Partner A Week 7:** `MetricsCollector` (incl. Ollama token usage via `ChatResponse.getMetadata().getUsage()`) and standalone Thymeleaf `migration-report.html`.
+- **Live GitHub PR checkpoint:** Re-run the fat JAR with Docker Desktop running and `GITHUB_TOKEN` exported against a disposable GitHub test repo (`--open-pr --max-retries 4`) to capture a real PR URL for the Week 8 demo/README.
+
+---
+
+## Week 6 Status (`Complete` — Both Partners Merged on `main`: #9 `dac0ffc` & #10 `43edfbc`)
 
 ### Completed & Verified (Partner A)
 - **Doc Verification Cleanup:** Fixed Week 5 merge leftovers in `docs/PROGRESS.md` (PR #8 merged status, removed stale `ADR-014` TODO note) and reordered `ADR-013` before `ADR-014` with a blank separator line in `docs/ARCHITECTURE_DECISIONS.md`.
@@ -211,10 +240,9 @@
 
 ---
 
-## Next Week Entry Scope: Week 7 — CLI, GitHub PR Automation & Metrics Report
-- **Partner A Focus (Week 7 — `MetricsCollector` + Thymeleaf HTML Report):**
-  - Build `MetricsCollector` and Thymeleaf HTML migration report summarizing before/after test counts, assertions, issues fixed, repair iterations, and `ReviewDecision` risk.
-- **Partner B Focus (Week 7 — `modernizer-cli` + `GitHubPrService`):**
-  - Enable `spring-boot-maven-plugin` (`repackage`) strictly in `modernizer-cli` (`ADR-002`) and build Picocli command (`upgrade --repo <url-or-path> --open-pr --max-retries 4`).
-  - Build `GitHubPrService` via Spring `RestClient` (`POST /repos/{owner}/{repo}/pulls`) pushing the `JGit` branch and opening a PR summarizing OpenRewrite vs AI repairs, `ReviewDecision` risk/warnings, and before/after metrics.
-  - Capture `AstIntegrityChecker.countDisabledPerFile(baselineRepo)` when initializing workspaces for repos with pre-existing skips (e.g., `spring-petclinic`).
+## Next Week Entry Scope: Week 8 — Benchmarking, Documentation & Interview Defense
+- **Partner A + B Together (Week 8):**
+  - Run the 4-repo ablation experiment (`legacy-employee-crud`, `legacy-security-portal`, `legacy-jdk8-apis`, `spring-petclinic`) across 3 modes: OpenRewrite-only, Ollama-only, and Hybrid pipeline.
+  - Integrate Partner A's Week 7 `MetricsCollector` + Thymeleaf `migration-report.html` into `UpgradeExecutionService` once merged.
+  - Polish GitHub `README.md` with architecture diagram, verified metrics table, `docs/ARCHITECTURE_DECISIONS.md` (`ADR-001`–`ADR-017`), and a 2-minute demo video (including one live `--open-pr` run with `GITHUB_TOKEN`).
+  - Run the 2-hour role-swap mock interview using the Section 8 checklist in `legacy_java_modernizer_manual.md`.

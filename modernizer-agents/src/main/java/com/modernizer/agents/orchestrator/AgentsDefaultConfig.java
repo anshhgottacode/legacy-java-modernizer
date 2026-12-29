@@ -56,26 +56,8 @@ public class AgentsDefaultConfig {
         GitWorkspaceService gitWorkspaceService = gitWorkspaceServiceProvider.getIfAvailable();
         ReviewerAgent reviewerAgent = reviewerAgentProvider.getIfAvailable();
 
-        BiConsumer<Path, MigrationPlan> deterministicRefactor = openRewriteRunner == null
-                ? (repo, plan) -> {}
-                : (repo, plan) -> {
-                    OpenRewriteResult result = openRewriteRunner.applyPlan(repo, plan);
-                    if (!result.success()
-                            && result.logOutput() != null
-                            && result.logOutput().contains("Recipe(s) not found:")) {
-                        // Guard against hallucinated LLM recipe IDs by falling back to verified defaults.
-                        result = openRewriteRunner.runDefaultRecipes(repo);
-                    }
-                    if (!result.success()) {
-                        throw new IllegalStateException(
-                                "OpenRewrite deterministic refactor failed with exit code "
-                                        + result.exitCode() + ": " + result.logOutput()
-                        );
-                    }
-                    if (gitWorkspaceService != null && Files.isDirectory(repo.resolve(".git"))) {
-                        gitWorkspaceService.commitPhase(repo, "refactor(openrewrite): deterministic migration");
-                    }
-                };
+        BiConsumer<Path, MigrationPlan> deterministicRefactor =
+                deterministicRefactorHook(openRewriteRunner, gitWorkspaceService);
         MigrationOrchestratorService.RepairStep aiRepair = aiRepairStep == null
                 ? (repo, plan, failure, attempt) -> {}
                 : aiRepairStep;
@@ -102,5 +84,36 @@ public class AgentsDefaultConfig {
                 checkpoint,
                 rollback
         );
+    }
+
+    /**
+     * Builds the OpenRewrite deterministic refactor hook with {@code Recipe(s) not found:} fallback
+     * to verified default recipes and a phase commit when the workspace is a Git repository.
+     */
+    public static BiConsumer<Path, MigrationPlan> deterministicRefactorHook(
+            OpenRewriteRunner openRewriteRunner,
+            GitWorkspaceService gitWorkspaceService
+    ) {
+        if (openRewriteRunner == null) {
+            return (repo, plan) -> {};
+        }
+        return (repo, plan) -> {
+            OpenRewriteResult result = openRewriteRunner.applyPlan(repo, plan);
+            if (!result.success()
+                    && result.logOutput() != null
+                    && result.logOutput().contains("Recipe(s) not found:")) {
+                // Guard against hallucinated LLM recipe IDs by falling back to verified defaults.
+                result = openRewriteRunner.runDefaultRecipes(repo);
+            }
+            if (!result.success()) {
+                throw new IllegalStateException(
+                        "OpenRewrite deterministic refactor failed with exit code "
+                                + result.exitCode() + ": " + result.logOutput()
+                );
+            }
+            if (gitWorkspaceService != null && Files.isDirectory(repo.resolve(".git"))) {
+                gitWorkspaceService.commitPhase(repo, "refactor(openrewrite): deterministic migration");
+            }
+        };
     }
 }
