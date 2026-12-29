@@ -172,9 +172,9 @@ public class GitWorkspaceService {
                     RemoteRefUpdate.Status status = update.getStatus();
                     if (status != RemoteRefUpdate.Status.OK
                             && status != RemoteRefUpdate.Status.UP_TO_DATE) {
-                        String reason = update.getMessage() == null ? status.name() : status.name() + ": " + update.getMessage();
                         throw new GitWorkspaceException(
-                                "Failed to push branch " + validatedBranch + " to origin (" + reason + ")"
+                                "Failed to push branch " + validatedBranch + " to origin ("
+                                        + formatPushFailureReason(status, update.getMessage()) + ")"
                         );
                     }
                 }
@@ -182,6 +182,16 @@ public class GitWorkspaceService {
         } catch (GitAPIException | IOException e) {
             throw new GitWorkspaceException("Failed to push branch " + validatedBranch + " from " + normalizedWorkspace, e);
         }
+    }
+
+    static String formatPushFailureReason(RemoteRefUpdate.Status status, String message) {
+        String base = message == null ? status.name() : status.name() + ": " + message;
+        if (message != null && message.toLowerCase(java.util.Locale.ROOT).contains("workflow")) {
+            return base
+                    + " — OpenRewrite updated .github/workflows/*; grant 'workflow' scope on your classic PAT "
+                    + "(or 'Workflows: Read and write' on a fine-grained PAT) and retry.";
+        }
+        return base;
     }
 
     /**

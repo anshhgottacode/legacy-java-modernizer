@@ -69,12 +69,15 @@ public class AiRepairPipelineStep implements RepairStep {
         Objects.requireNonNull(failingResult, "failingResult must not be null");
 
         Path normalizedRoot = repoPath.toAbsolutePath().normalize();
-        List<String> targetFiles = selectTargetFiles(normalizedRoot, plan, failingResult);
-        if (targetFiles.isEmpty()) {
-            return;
+        boolean appliedAny = false;
+
+        List<String> injectedDeps = PomDependencyInjector.injectMissingDependencies(normalizedRoot, failingResult);
+        if (!injectedDeps.isEmpty()) {
+            log.info("Injected missing Maven dependencies into pom.xml on attempt {}: {}", attempt, injectedDeps);
+            appliedAny = true;
         }
 
-        boolean appliedAny = false;
+        List<String> targetFiles = selectTargetFiles(normalizedRoot, plan, failingResult);
         for (String relativeFile : targetFiles) {
             String guidance = guidanceForFile(normalizedRoot, plan, relativeFile);
             try {

@@ -3,13 +3,13 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 8 — *Benchmarking, Documentation & Interview Defense* (**Partner A merged on `main` #13 `c2238f4`; Partner B Complete on `feat/partner-b-week8`, ready for final PR**)
+- **Last Completed Week:** Week 8 — *Benchmarking, Documentation & Interview Defense* (**Partner A merged on `main` #13 `c2238f4`; Partner B merged on `main` #14 `705a1ef`**)
 - **Project Status:** **All 8 weeks complete** — both partners signed off (cross-PR review, ablation benchmarks, live GitHub PR, HTML report, docs, ADRs `ADR-001`–`ADR-020`, and dual-partner interview defense packet complete)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 8 Status (`Complete` — Partner A merged #13 `c2238f4`; Partner B ready for final PR on `feat/partner-b-week8`)
+## Week 8 Status (`Complete` — Partner A merged #13 `c2238f4`; Partner B merged #14 `705a1ef`)
 
 ### Completed & Verified (Partner B — `feat/partner-b-week8`)
 - **Cross-Review of Partner A's PR #13 (`c2238f4`):** Verified `UpgradeCommand` (`--mode` + backward-compatible 3-arg `UpgradeRequest`), `UpgradeExecutionService` (`openrewrite-only` isolation + `llm-only` `pom.xml`-first initial pass), and `OpenRewriteRunner`'s `JAVA_HOME` fallback; noted `defaultOpenRewritePlan()` listing only `["pom.xml"]` explains benign Layer 2 scope warnings on `spring-petclinic`.
@@ -298,9 +298,11 @@
 
 ---
 
-## Post-Week-8 Future Enhancements (Optional Backlog)
-- Catch invalid/blank `CodePatch` exceptions inside `AiRepairPipelineStep` and escalate cleanly to `NEEDS_HUMAN_REVIEW` with an HTML report instead of aborting.
-- Add Maven dependency injection handling for removed JDK 8 APIs (`jakarta.xml.bind-api`, `jaxb-runtime`).
-- Filter OpenRewrite-modified files (or optionally exclude `.github/workflows/*.yml`) so Layer 2 scope warnings stay minimal and PATs don't require `workflow` scope.
-- Record & upload the 2-minute demo video from `docs/DEMO_SCRIPT.md` and link it at the top of `README.md`.
-- Complete the 2-hour Partner A ↔ Partner B role-swap mock interview.
+## Post-Week-8 Hardening & Remaining Optional Backlog
+- **Completed:** Invalid/blank `CodePatch` escalation guard + `appliedAny` commit guard in `AiRepairPipelineStep` (PR #14 `705a1ef`, `ADR-020`).
+- **Completed:** Deterministic JAXB Maven dependency injection (`jakarta.xml.bind-api` + `jaxb-runtime`) in `PomDependencyInjector` called by `AiRepairPipelineStep`.
+- **Completed:** `llm-only` `8,000`-char local context guard in `UpgradeExecutionService` to skip oversized files (e.g., `spring-petclinic`'s `376`-line `pom.xml`) instead of stalling Ollama.
+- **Completed:** Actionable GitHub PAT `workflow`-scope rejection hint in `GitWorkspaceService.pushBranch(...)`.
+- **Remaining:** Filter OpenRewrite-modified files (or optionally exclude `.github/workflows/*.yml`) so Layer 2 scope warnings stay minimal and PATs don't require `workflow` scope.
+- **Remaining:** Record & upload the 2-minute demo video from `docs/DEMO_SCRIPT.md` and link it at the top of `README.md`.
+- **Remaining:** Complete the 2-hour Partner A ↔ Partner B role-swap mock interview.
