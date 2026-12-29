@@ -513,4 +513,74 @@ class UpgradeExecutionServiceTest {
         assertTrue(outBytes.toString().contains("Mode: llm-only | maxRetries=2"));
         assertTrue(outBytes.toString().contains("openRewrite=none"));
     }
+
+    @Test
+    void llmOnlyModeSkipsOversizedFilesWithWarningInsteadOfStalling(@TempDir Path tempDir) throws Exception {
+        Path sourceDir = tempDir.resolve("large-pom-app");
+        Files.createDirectories(sourceDir);
+        Files.writeString(sourceDir.resolve("pom.xml"), "<project>" + "x".repeat(UpgradeExecutionService.LLM_ONLY_MAX_FILE_CHARS + 100) + "</project>\n");
+
+        AtomicInteger refactorCalls = new AtomicInteger();
+        com.modernizer.refactor.ai.AiRefactorAgent stubAgent = new com.modernizer.refactor.ai.AiRefactorAgent(
+                org.springframework.ai.chat.client.ChatClient.builder(
+                        org.mockito.Mockito.mock(org.springframework.ai.chat.model.ChatModel.class)
+                ),
+                new com.fasterxml.jackson.databind.ObjectMapper()
+        ) {
+            @Override
+            public com.modernizer.refactor.ai.CodePatch repairFile(
+                    Path workspaceDir,
+                    String relativeFilePath,
+                    TestRunResult testRunResult,
+                    String migrationGuidance
+            ) {
+                refactorCalls.incrementAndGet();
+                throw new AssertionError("Oversized file must be skipped in llm-only mode");
+            }
+        };
+
+        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+        UpgradeExecutionService service = new UpgradeExecutionService(
+                repo -> new MigrationManifest(
+                        repo.toString(),
+                        "8",
+                        "2.7.3",
+                        List.of(new com.modernizer.core.model.CodeIssue(
+                                "pom.xml",
+                                1,
+                                com.modernizer.core.model.IssueCategory.POM_DEPENDENCY,
+                                "spring-boot-starter-parent",
+                                "Upgrade Boot"
+                        )),
+                        0,
+                        Map.of()
+                ),
+                (repo, javaVersion) -> new TestRunResult(true, true, 0, 0, 100L, List.of(), List.of()),
+                manifest -> new MigrationPlan(List.of()),
+                new GitWorkspaceService(),
+                new GitHubPrService(),
+                new AstIntegrityChecker(),
+                null,
+                stubAgent,
+                null,
+                null,
+                null,
+                new MetricsCollector(),
+                new HtmlReportGenerator(),
+                null,
+                () -> "unused",
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(errBytes)
+        );
+
+        int exitCode = service.execute(
+                new UpgradeRequest(sourceDir.toString(), false, 0, ExecutionMode.LLM_ONLY)
+        );
+
+        assertEquals(CommandLine.ExitCode.OK, exitCode);
+        assertEquals(0, refactorCalls.get());
+        String errOutput = errBytes.toString();
+        assertTrue(errOutput.contains("skipping pom.xml"));
+        assertTrue(errOutput.contains("local context guard"));
+    }
 }

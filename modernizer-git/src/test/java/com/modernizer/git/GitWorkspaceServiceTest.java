@@ -361,4 +361,20 @@ class GitWorkspaceServiceTest {
         );
         assertTrue(ex.getMessage().contains("REJECTED_NONFASTFORWARD"));
     }
+
+    @Test
+    void appendsActionableWorkflowScopeHintOnWorkflowRejection() {
+        String formatted = GitWorkspaceService.formatPushFailureReason(
+                org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_OTHER_REASON,
+                "refusing to allow a Personal Access Token to create or update workflow without `workflow` scope"
+        );
+        assertTrue(formatted.contains("REJECTED_OTHER_REASON"));
+        assertTrue(formatted.contains("Workflows: Read and write"));
+
+        String generic = GitWorkspaceService.formatPushFailureReason(
+                org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD,
+                null
+        );
+        assertEquals("REJECTED_NONFASTFORWARD", generic);
+    }
 }

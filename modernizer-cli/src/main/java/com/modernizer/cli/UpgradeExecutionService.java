@@ -63,6 +63,7 @@ import java.util.function.Supplier;
 @Service
 public class UpgradeExecutionService {
 
+    static final int LLM_ONLY_MAX_FILE_CHARS = 8_000;
     private static final String DEFAULT_PR_TITLE = "chore: modernize to Java 21 / Spring Boot 3.x";
     private static final Path DEFAULT_REPORT_PATH = Path.of("migration-report.html");
 
@@ -411,6 +412,22 @@ public class UpgradeExecutionService {
             }
             TestRunResult emptyResult = new TestRunResult(false, false, 0, 0, 0L, List.of(), List.of());
             for (String relativeFile : orderedFiles) {
+                Path targetPath = repo.resolve(relativeFile).normalize();
+                if (targetPath.startsWith(repo.toAbsolutePath().normalize()) && Files.isRegularFile(targetPath)) {
+                    try {
+                        long charCount = Files.readString(targetPath).length();
+                        if (charCount > LLM_ONLY_MAX_FILE_CHARS) {
+                            err.printf(
+                                    "  [llm-only] WARNING: skipping %s (%d chars exceeds %d-char local context guard; "
+                                            + "use --mode hybrid or raise Ollama num-ctx)%n",
+                                    relativeFile, charCount, LLM_ONLY_MAX_FILE_CHARS
+                            );
+                            continue;
+                        }
+                    } catch (java.io.IOException ignored) {
+                        // Fall through to repairFile so its existing error reporting handles unreadable files.
+                    }
+                }
                 String guidance = "Migrate this file directly from Java 8 / Spring Boot 2.x to Java 21 / Spring Boot 3.4 "
                         + "(without OpenRewrite). Detected issues:\n- "
                         + String.join("\n- ", issuesByFile.get(relativeFile));
