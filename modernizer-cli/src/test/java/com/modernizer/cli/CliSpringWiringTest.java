@@ -5,6 +5,7 @@ import com.modernizer.agents.orchestrator.AiRepairPipelineStep;
 import com.modernizer.agents.planner.MigrationPlannerAgent;
 import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.agents.reviewer.SemanticDiffReviewer;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.port.CodeScanner;
 import com.modernizer.core.port.TestRunner;
 import com.modernizer.git.GitHubPrService;
@@ -53,6 +54,7 @@ class CliSpringWiringTest {
             assertNotNull(ctx.getBean(AiRepairPipelineStep.class));
             assertNotNull(ctx.getBean(SemanticDiffReviewer.class));
             assertNotNull(ctx.getBean(ReviewerAgent.class));
+            assertEquals(1, ctx.getBeansOfType(LlmUsageTracker.class).size());
         });
     }
 

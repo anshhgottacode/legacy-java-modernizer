@@ -2,12 +2,20 @@ package com.modernizer.refactor.ai;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.model.CompilerError;
 import com.modernizer.core.model.TestFailure;
 import com.modernizer.core.model.TestRunResult;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.TimeUnit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -46,11 +54,34 @@ public class AiRefactorAgent {
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final BeanOutputConverter<CodePatch> outputConverter;
+    private final LlmUsageTracker usageTracker;
 
     public AiRefactorAgent(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper) {
+        this(chatClientBuilder, objectMapper, (LlmUsageTracker) null);
+    }
+
+    @Autowired
+    public AiRefactorAgent(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            ObjectProvider<LlmUsageTracker> usageTrackerProvider
+    ) {
+        this(
+                chatClientBuilder,
+                objectMapper,
+                usageTrackerProvider == null ? null : usageTrackerProvider.getIfAvailable()
+        );
+    }
+
+    public AiRefactorAgent(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            LlmUsageTracker usageTracker
+    ) {
         this.chatClient = Objects.requireNonNull(chatClientBuilder, "chatClientBuilder must not be null").build();
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.outputConverter = new BeanOutputConverter<>(CodePatch.class, this.objectMapper);
+        this.usageTracker = usageTracker;
     }
 
     /**
@@ -80,11 +111,13 @@ public class AiRefactorAgent {
         RuntimeException lastError = null;
 
         for (int attempt = 1; attempt <= MAX_PARSE_ATTEMPTS; attempt++) {
-            String rawResponse = chatClient.prompt()
+            long startNanos = System.nanoTime();
+            ChatResponse response = chatClient.prompt()
                     .system(SYSTEM_PROMPT)
                     .user(prompt)
                     .call()
-                    .content();
+                    .chatResponse();
+            String rawResponse = extractContentAndRecord(response, startNanos);
 
             try {
                 CodePatch parsed = parsePatch(rawResponse);
@@ -191,6 +224,23 @@ public class AiRefactorAgent {
         sb.append("\nCurrent file content:\n```java\n").append(currentFileContent).append("\n```\n\n");
         sb.append(outputConverter.getFormat());
         return sb.toString();
+    }
+
+    private String extractContentAndRecord(ChatResponse response, long startNanos) {
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        if (usageTracker != null && response != null) {
+            ChatResponseMetadata metadata = response.getMetadata();
+            Usage usage = metadata == null ? null : metadata.getUsage();
+            int promptTokens = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+            int completionTokens = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+            int totalTokens = usage == null || usage.getTotalTokens() == null ? 0 : usage.getTotalTokens();
+            String model = metadata == null ? null : metadata.getModel();
+            usageTracker.record("AiRefactorAgent", model, promptTokens, completionTokens, totalTokens, durationMs);
+        }
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
+            return null;
+        }
+        return response.getResult().getOutput().getText();
     }
 
     private CodePatch parsePatch(String rawResponse) {

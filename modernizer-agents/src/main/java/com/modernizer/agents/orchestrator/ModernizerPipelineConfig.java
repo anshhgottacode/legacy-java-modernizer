@@ -5,6 +5,7 @@ import com.modernizer.agents.reviewer.AstIntegrityCheckerAdapter;
 import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.agents.reviewer.SemanticDiffReviewer;
 import com.modernizer.agents.reviewer.TestIntegrityChecker;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.git.GitWorkspaceService;
 import com.modernizer.refactor.ai.AiRefactorAgent;
 import com.modernizer.scanner.AstIntegrityChecker;
@@ -22,6 +23,12 @@ import org.springframework.context.annotation.Configuration;
 public class ModernizerPipelineConfig {
 
     @Bean
+    @ConditionalOnMissingBean(LlmUsageTracker.class)
+    public LlmUsageTracker llmUsageTracker() {
+        return new LlmUsageTracker();
+    }
+
+    @Bean
     @ConditionalOnMissingBean(GitWorkspaceService.class)
     public GitWorkspaceService gitWorkspaceService() {
         return new GitWorkspaceService();
@@ -29,8 +36,12 @@ public class ModernizerPipelineConfig {
 
     @Bean
     @ConditionalOnMissingBean(AiRefactorAgent.class)
-    public AiRefactorAgent aiRefactorAgent(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper) {
-        return new AiRefactorAgent(chatClientBuilder, objectMapper);
+    public AiRefactorAgent aiRefactorAgent(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            LlmUsageTracker usageTracker
+    ) {
+        return new AiRefactorAgent(chatClientBuilder, objectMapper, usageTracker);
     }
 
     @Bean
@@ -47,9 +58,10 @@ public class ModernizerPipelineConfig {
     public SemanticDiffReviewer semanticDiffReviewer(
             ChatClient.Builder chatClientBuilder,
             ObjectMapper objectMapper,
-            GitWorkspaceService gitWorkspaceService
+            GitWorkspaceService gitWorkspaceService,
+            LlmUsageTracker usageTracker
     ) {
-        return new SemanticDiffReviewer(chatClientBuilder, objectMapper, gitWorkspaceService);
+        return new SemanticDiffReviewer(chatClientBuilder, objectMapper, gitWorkspaceService, usageTracker);
     }
 
     @Bean

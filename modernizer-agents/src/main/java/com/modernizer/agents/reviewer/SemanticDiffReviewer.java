@@ -2,10 +2,16 @@ package com.modernizer.agents.reviewer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.model.RiskLevel;
 import com.modernizer.git.GitWorkspaceService;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
+
+import java.util.concurrent.TimeUnit;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -64,6 +70,7 @@ public class SemanticDiffReviewer {
     private final ObjectMapper objectMapper;
     private final BeanOutputConverter<SemanticReviewResult> outputConverter;
     private final BiFunction<Path, String, String> fileDiffProvider;
+    private final LlmUsageTracker usageTracker;
 
     public SemanticDiffReviewer(
             ChatClient.Builder chatClientBuilder,
@@ -73,7 +80,22 @@ public class SemanticDiffReviewer {
         this(
                 chatClientBuilder,
                 objectMapper,
-                Objects.requireNonNull(gitWorkspaceService, "gitWorkspaceService must not be null")::diffFromBaseline
+                Objects.requireNonNull(gitWorkspaceService, "gitWorkspaceService must not be null")::diffFromBaseline,
+                null
+        );
+    }
+
+    public SemanticDiffReviewer(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            GitWorkspaceService gitWorkspaceService,
+            LlmUsageTracker usageTracker
+    ) {
+        this(
+                chatClientBuilder,
+                objectMapper,
+                Objects.requireNonNull(gitWorkspaceService, "gitWorkspaceService must not be null")::diffFromBaseline,
+                usageTracker
         );
     }
 
@@ -82,10 +104,20 @@ public class SemanticDiffReviewer {
             ObjectMapper objectMapper,
             BiFunction<Path, String, String> fileDiffProvider
     ) {
+        this(chatClientBuilder, objectMapper, fileDiffProvider, null);
+    }
+
+    public SemanticDiffReviewer(
+            ChatClient.Builder chatClientBuilder,
+            ObjectMapper objectMapper,
+            BiFunction<Path, String, String> fileDiffProvider,
+            LlmUsageTracker usageTracker
+    ) {
         this.chatClient = Objects.requireNonNull(chatClientBuilder, "chatClientBuilder must not be null").build();
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.outputConverter = new BeanOutputConverter<>(SemanticReviewResult.class, this.objectMapper);
         this.fileDiffProvider = Objects.requireNonNull(fileDiffProvider, "fileDiffProvider must not be null");
+        this.usageTracker = usageTracker;
     }
 
     /**
@@ -116,11 +148,13 @@ public class SemanticDiffReviewer {
 
         for (int attempt = 1; attempt <= MAX_PARSE_ATTEMPTS; attempt++) {
             try {
-                String rawResponse = chatClient.prompt()
+                long startNanos = System.nanoTime();
+                ChatResponse response = chatClient.prompt()
                         .system(SYSTEM_PROMPT)
                         .user(prompt)
                         .call()
-                        .content();
+                        .chatResponse();
+                String rawResponse = extractContentAndRecord(response, startNanos);
 
                 SemanticReviewResult parsed = parseResult(rawResponse);
                 SemanticReviewResult reconciled = reconcileBaselineFacts(parsed, combinedDiff);
@@ -218,6 +252,23 @@ public class SemanticDiffReviewer {
             combined.append(section);
         }
         return combined.toString();
+    }
+
+    private String extractContentAndRecord(ChatResponse response, long startNanos) {
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        if (usageTracker != null && response != null) {
+            ChatResponseMetadata metadata = response.getMetadata();
+            Usage usage = metadata == null ? null : metadata.getUsage();
+            int promptTokens = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+            int completionTokens = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+            int totalTokens = usage == null || usage.getTotalTokens() == null ? 0 : usage.getTotalTokens();
+            String model = metadata == null ? null : metadata.getModel();
+            usageTracker.record("SemanticDiffReviewer", model, promptTokens, completionTokens, totalTokens, durationMs);
+        }
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
+            return null;
+        }
+        return response.getResult().getOutput().getText();
     }
 
     private SemanticReviewResult parseResult(String rawResponse) {

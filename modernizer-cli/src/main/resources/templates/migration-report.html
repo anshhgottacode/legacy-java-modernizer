@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Legacy Java Modernizer — Migration Report</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #475569;
+            --accent: #1d4ed8;
+            --ok-bg: #dcfce7;
+            --ok-fg: #166534;
+            --warn-bg: #fef3c7;
+            --warn-fg: #92400e;
+            --bad-bg: #fee2e2;
+            --bad-fg: #991b1b;
+            --neutral-bg: #e2e8f0;
+            --neutral-fg: #334155;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 28px 18px 48px;
+            background: var(--bg);
+            color: var(--text);
+            font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .container { max-width: 1020px; margin: 0 auto; }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        h1 { margin: 0 0 4px; font-size: 22px; }
+        h2 { margin: 0 0 12px; font-size: 16px; }
+        h3 { margin: 14px 0 8px; font-size: 14px; color: var(--muted); }
+        .meta { color: var(--muted); font-size: 13px; }
+        .meta code {
+            background: #eef2ff;
+            color: #1e3a8a;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+        .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+        .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+        .badge-bad { background: var(--bad-bg); color: var(--bad-fg); }
+        .badge-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px 18px;
+            margin-bottom: 16px;
+        }
+        .kpi-card { margin-bottom: 0; }
+        .kpi-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+        .kpi-value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .kpi-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-variant-numeric: tabular-nums;
+        }
+        th, td {
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+        th {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: var(--muted);
+            background: #f1f5f9;
+        }
+        tfoot td { font-weight: 700; background: #f8fafc; }
+        ul { margin: 6px 0 0; padding-left: 20px; }
+        li { margin-bottom: 4px; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+        .empty { color: var(--muted); font-style: italic; margin: 4px 0 0; }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>Legacy Java Modernizer Report</h1>
+            <div class="meta">
+                Target: <code th:text="${metrics.repoTarget()}">repo</code> ·
+                Baseline: <span th:text="|Java ${metrics.detectedJavaVersion()} / Spring Boot ${metrics.detectedSpringBootVersion()}|">Java 8 / Boot 2.7</span> ·
+                Issues scanned: <strong th:text="${metrics.issuesDetected()}">0</strong>
+            </div>
+            <div class="meta" th:text="|Generated: ${metrics.generatedAt()} · Workspace: ${metrics.workspacePath()}|">Generated</div>
+            <div class="meta" th:if="${metrics.pullRequestUrl() != null}">
+                Pull Request: <a th:href="${metrics.pullRequestUrl()}" th:text="${metrics.pullRequestUrl()}">PR URL</a>
+            </div>
+        </div>
+        <div>
+            <span class="badge"
+                  th:classappend="${metrics.finalState() != null and metrics.finalState().name() == 'COMPLETED'} ? ' badge-ok' : ' badge-bad'"
+                  th:text="${metrics.finalState() != null ? metrics.finalState().name() : 'UNKNOWN'}">COMPLETED</span>
+        </div>
+    </header>
+
+    <section class="kpi-grid">
+        <div class="card kpi-card">
+            <div class="kpi-label">Compiler Errors</div>
+            <div class="kpi-value" th:text="|${metrics.before().available() ? metrics.before().compilerErrorCount() : 'N/A'} → ${metrics.after().available() ? metrics.after().compilerErrorCount() : 'N/A'}|">0 → 0</div>
+            <div class="kpi-sub">Before (JDK 8) → After (JDK 21)</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Test Pass Rate</div>
+            <div class="kpi-value" th:text="|${metrics.before().passRateLabel()} → ${metrics.after().passRateLabel()}|">5/5 → 5/5</div>
+            <div class="kpi-sub">Docker sandbox verification</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Reviewer Risk</div>
+            <div class="kpi-value">
+                <span class="badge"
+                      th:classappend="${metrics.riskBadgeLabel() == 'LOW'} ? ' badge-ok' : (${metrics.riskBadgeLabel() == 'MEDIUM'} ? ' badge-warn' : (${metrics.riskBadgeLabel() == 'HIGH'} ? ' badge-bad' : ' badge-neutral'))"
+                      th:text="${metrics.riskBadgeLabel()}">LOW</span>
+            </div>
+            <div class="kpi-sub" th:text="${metrics.reviewExecuted() ? (metrics.reviewApproved() ? 'Approved' : 'Blocked') : 'Review not executed'}">Approved</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Local LLM Cost</div>
+            <div class="kpi-value" th:text="${metrics.estimatedCostUsd()}">$0.00</div>
+            <div class="kpi-sub" th:text="|${metrics.llmUsage().totalTokens()} tokens · ${metrics.llmUsage().callCount()} calls|">0 tokens · 0 calls</div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Before vs After Metrics</h2>
+        <table>
+            <thead>
+            <tr>
+                <th>Metric</th>
+                <th th:text="${metrics.before().label()}">Before (JDK 8)</th>
+                <th th:text="${metrics.after().label()}">After (JDK 21)</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>Compilation</td>
+                <td th:text="${!metrics.before().available() ? 'N/A' : (metrics.before().compiled() ? 'Pass' : 'Fail')}">Pass</td>
+                <td th:text="${!metrics.after().available() ? 'N/A' : (metrics.after().compiled() ? 'Pass' : 'Fail')}">Pass</td>
+            </tr>
+            <tr>
+                <td>Compiler Errors</td>
+                <td th:text="${metrics.before().available() ? metrics.before().compilerErrorCount() : 'N/A'}">0</td>
+                <td th:text="${metrics.after().available() ? metrics.after().compilerErrorCount() : 'N/A'}">0</td>
+            </tr>
+            <tr>
+                <td>Tests Passed</td>
+                <td th:text="${metrics.before().passRateLabel()}">5/5</td>
+                <td th:text="${metrics.after().passRateLabel()}">5/5</td>
+            </tr>
+            <tr>
+                <td>Maven Build Time</td>
+                <td th:text="${metrics.before().available() ? #numbers.formatDecimal(metrics.before().buildDurationMs() / 1000.0, 1, 2) + ' s' : 'N/A'}">0.00 s</td>
+                <td th:text="${metrics.after().available() ? #numbers.formatDecimal(metrics.after().buildDurationMs() / 1000.0, 1, 2) + ' s' : 'N/A'}">0.00 s</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card">
+        <h2>Reviewer Verdict</h2>
+        <p class="meta">
+            Status:
+            <strong th:text="${metrics.reviewExecuted() ? (metrics.reviewApproved() ? 'Approved' : 'Rejected') : 'Not Run'}">Approved</strong> ·
+            Risk Level:
+            <span class="badge"
+                  th:classappend="${metrics.riskBadgeLabel() == 'LOW'} ? ' badge-ok' : (${metrics.riskBadgeLabel() == 'MEDIUM'} ? ' badge-warn' : (${metrics.riskBadgeLabel() == 'HIGH'} ? ' badge-bad' : ' badge-neutral'))"
+                  th:text="${metrics.riskBadgeLabel()}">LOW</span>
+        </p>
+        <div th:if="${!metrics.blockedReasons().isEmpty()}">
+            <h3>Blocked Reasons</h3>
+            <ul>
+                <li th:each="reason : ${metrics.blockedReasons()}" th:text="${reason}">reason</li>
+            </ul>
+        </div>
+        <div th:if="${!metrics.warnings().isEmpty()}">
+            <h3>Human Review Warnings</h3>
+            <ul>
+                <li th:each="warning : ${metrics.warnings()}" th:text="${warning}">warning</li>
+            </ul>
+        </div>
+        <p class="empty" th:if="${metrics.reviewExecuted() and metrics.blockedReasons().isEmpty() and metrics.warnings().isEmpty()}">
+            No blocking regressions or warnings reported.
+        </p>
+    </section>
+
+    <section class="card">
+        <h2>Refactoring Breakdown (OpenRewrite vs AI)</h2>
+        <h3>OpenRewrite Deterministic Recipes (<span th:text="${metrics.openRewriteSteps().size()}">0</span>)</h3>
+        <ul th:if="${!metrics.openRewriteSteps().isEmpty()}">
+            <li th:each="step : ${metrics.openRewriteSteps()}">
+                <strong th:text="${step.title()}">Step</strong> —
+                <span class="mono" th:text="${step.targetRecipeOrPrompt()}">recipe</span>
+            </li>
+        </ul>
+        <p class="empty" th:if="${metrics.openRewriteSteps().isEmpty()}">None executed.</p>
+
+        <h3>AI Semantic Refactor Steps (<span th:text="${metrics.aiRefactorSteps().size()}">0</span>)</h3>
+        <ul th:if="${!metrics.aiRefactorSteps().isEmpty()}">
+            <li th:each="step : ${metrics.aiRefactorSteps()}">
+                <strong th:text="${step.title()}">Step</strong> —
+                <span th:text="${step.targetRecipeOrPrompt()}">prompt</span>
+            </li>
+        </ul>
+        <p class="empty" th:if="${metrics.aiRefactorSteps().isEmpty()}">None planned.</p>
+    </section>
+
+    <section class="card">
+        <h2>Self-Healing Loop Telemetry</h2>
+        <p class="meta">
+            AI repair attempts: <strong th:text="${metrics.repairAttempts()}">0</strong> ·
+            Rollback triggered:
+            <span class="badge"
+                  th:classappend="${metrics.rolledBack()} ? ' badge-bad' : ' badge-ok'"
+                  th:text="${metrics.rolledBack() ? 'YES' : 'NO'}">NO</span>
+        </p>
+        <table th:if="${!metrics.repairHistory().isEmpty()}">
+            <thead>
+            <tr>
+                <th>Attempt</th>
+                <th>Compiled</th>
+                <th>Compiler Errors</th>
+                <th>Failed Tests</th>
+                <th>Regressed</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="iter : ${metrics.repairHistory()}">
+                <td th:text="${iter.attempt()}">0</td>
+                <td th:text="${iter.compiled() ? 'Yes' : 'No'}">No</td>
+                <td th:text="${iter.compilerErrorCount()}">0</td>
+                <td th:text="${iter.failedTestCount()}">0</td>
+                <td>
+                    <span class="badge"
+                          th:classappend="${iter.regressed()} ? ' badge-bad' : ' badge-ok'"
+                          th:text="${iter.regressed() ? 'YES' : 'NO'}">NO</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="empty" th:if="${metrics.repairHistory().isEmpty()}">No repair iterations recorded.</p>
+    </section>
+
+    <section class="card">
+        <h2>Local LLM Usage (Ollama)</h2>
+        <table th:if="${!metrics.llmByAgent().isEmpty()}">
+            <thead>
+            <tr>
+                <th>Agent</th>
+                <th>Calls</th>
+                <th>Prompt Tokens</th>
+                <th>Completion Tokens</th>
+                <th>Total Tokens</th>
+                <th>Inference Time</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="agent : ${metrics.llmByAgent()}">
+                <td class="mono" th:text="${agent.agentName()}">Agent</td>
+                <td th:text="${agent.callCount()}">0</td>
+                <td th:text="${agent.promptTokens()}">0</td>
+                <td th:text="${agent.completionTokens()}">0</td>
+                <td th:text="${agent.totalTokens()}">0</td>
+                <td th:text="|${#numbers.formatDecimal(agent.totalDurationMs() / 1000.0, 1, 2)} s|">0.00 s</td>
+            </tr>
+            </tbody>
+            <tfoot>
+            <tr>
+                <td>Total</td>
+                <td th:text="${metrics.llmUsage().callCount()}">0</td>
+                <td th:text="${metrics.llmUsage().promptTokens()}">0</td>
+                <td th:text="${metrics.llmUsage().completionTokens()}">0</td>
+                <td th:text="${metrics.llmUsage().totalTokens()}">0</td>
+                <td th:text="|${#numbers.formatDecimal(metrics.llmUsage().totalDurationMs() / 1000.0, 1, 2)} s|">0.00 s</td>
+            </tr>
+            </tfoot>
+        </table>
+        <p class="empty" th:if="${metrics.llmByAgent().isEmpty()}">No local LLM calls recorded.</p>
+        <p class="meta">Estimated API Cost: <strong th:text="${metrics.estimatedCostUsd()}">$0.00</strong> (local Ollama inference)</p>
+    </section>
+
+    <footer>Generated by Legacy Java Modernizer</footer>
+</div>
+</body>
+</html>

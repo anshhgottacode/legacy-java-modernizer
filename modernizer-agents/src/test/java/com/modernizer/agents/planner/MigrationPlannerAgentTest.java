@@ -1,6 +1,7 @@
 package com.modernizer.agents.planner;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modernizer.core.metrics.LlmUsageTracker;
 import com.modernizer.core.mock.MockCodeScanner;
 import com.modernizer.core.model.MigrationManifest;
 import com.modernizer.core.model.MigrationPlan;
@@ -9,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -166,6 +169,39 @@ class MigrationPlannerAgentTest {
         MigrationPlannerAgent planner = new MigrationPlannerAgent(ChatClient.builder(chatModel), new ObjectMapper());
 
         assertThrows(NullPointerException.class, () -> planner.plan(null));
+    }
+
+    @Test
+    void recordsTokenUsageAcrossPlannerCalls() {
+        Usage usage = mock(Usage.class);
+        when(usage.getPromptTokens()).thenReturn(300);
+        when(usage.getCompletionTokens()).thenReturn(140);
+        when(usage.getTotalTokens()).thenReturn(440);
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model("qwen2.5-coder:7b")
+                .usage(usage)
+                .build();
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage(VALID_PLAN_JSON))), metadata)
+        );
+        LlmUsageTracker tracker = new LlmUsageTracker();
+        MigrationPlannerAgent planner = new MigrationPlannerAgent(
+                ChatClient.builder(chatModel),
+                new ObjectMapper(),
+                tracker
+        );
+        MigrationManifest manifest = new MockCodeScanner().scan(Path.of("benchmark-repos/legacy-employee-crud"));
+
+        planner.plan(manifest);
+
+        LlmUsageTracker.LlmUsageSnapshot snapshot = tracker.snapshot();
+        assertEquals(1, snapshot.callCount());
+        assertEquals(300, snapshot.promptTokens());
+        assertEquals(140, snapshot.completionTokens());
+        assertEquals(440, snapshot.totalTokens());
+        assertEquals("MigrationPlannerAgent", snapshot.calls().get(0).agentName());
+        assertEquals("qwen2.5-coder:7b", snapshot.calls().get(0).model());
     }
 
     private static ChatModel stubChatModel(String firstResponse, String... additionalResponses) {
