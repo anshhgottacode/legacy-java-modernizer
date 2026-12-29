@@ -5,6 +5,10 @@ package com.modernizer.git;
  */
 public class GitWorkspaceException extends RuntimeException {
 
+    public GitWorkspaceException(String message) {
+        super(message);
+    }
+
     public GitWorkspaceException(String message, Throwable cause) {
         super(message, cause);
     }

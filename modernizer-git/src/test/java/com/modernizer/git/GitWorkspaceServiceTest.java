@@ -275,4 +275,90 @@ class GitWorkspaceServiceTest {
         assertTrue(service.commitPhase(workspaceDir, "refactor: upgrade").isPresent());
         assertEquals(List.of("src/main/java/App.java"), service.changedFilesFromBaseline(workspaceDir));
     }
+
+    @Test
+    void pushesModernizationBranchToBareOriginAndReportsRemoteMetadata(@TempDir Path tempDir) throws Exception {
+        Path bareRemote = tempDir.resolve("origin.git");
+        try (Git ignored = Git.init()
+                .setBare(true)
+                .setDirectory(bareRemote.toFile())
+                .setInitialBranch("master")
+                .call()) {
+            // initialized empty bare remote
+        }
+
+        Path seedRepo = tempDir.resolve("seed");
+        try (Git git = Git.init()
+                .setDirectory(seedRepo.toFile())
+                .setInitialBranch("master")
+                .call()) {
+            Files.writeString(seedRepo.resolve("App.java"), "class App {}\n");
+            git.add().addFilepattern("App.java").call();
+            git.commit().setMessage("chore: seed").setAuthor("Dev", "dev@example.com").call();
+            git.remoteAdd().setName("origin").setUri(new org.eclipse.jgit.transport.URIish(bareRemote.toUri().toString())).call();
+            git.push().setRemote("origin").setRefSpecs(new org.eclipse.jgit.transport.RefSpec("refs/heads/master:refs/heads/master")).call();
+        }
+
+        Path workspaceDir = tempDir.resolve("push-ws");
+        service.cloneToWorkspace(bareRemote.toUri().toString(), workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+
+        assertEquals(Optional.of(bareRemote.toUri().toString()), service.remoteUrl(workspaceDir, "origin"));
+        assertEquals("master", service.baselineBranch(workspaceDir));
+
+        Files.writeString(workspaceDir.resolve("App.java"), "class App { int v = 21; }\n");
+        String commitSha = service.commitPhase(workspaceDir, "refactor: java 21").orElseThrow();
+
+        service.pushBranch(workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+        // Second push of same commit should succeed idempotently (UP_TO_DATE)
+        service.pushBranch(workspaceDir, GitWorkspaceService.DEFAULT_BRANCH);
+
+        try (Git bareGit = Git.open(bareRemote.toFile())) {
+            assertEquals(
+                    commitSha,
+                    bareGit.getRepository().resolve("refs/heads/" + GitWorkspaceService.DEFAULT_BRANCH).getName()
+            );
+        }
+    }
+
+    @Test
+    void rejectsNonFastForwardPush(@TempDir Path tempDir) throws Exception {
+        Path bareRemote = tempDir.resolve("origin.git");
+        try (Git ignored = Git.init()
+                .setBare(true)
+                .setDirectory(bareRemote.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            // empty bare remote
+        }
+
+        Path seedRepo = tempDir.resolve("seed");
+        try (Git git = Git.init()
+                .setDirectory(seedRepo.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Files.writeString(seedRepo.resolve("App.java"), "class App {}\n");
+            git.add().addFilepattern("App.java").call();
+            git.commit().setMessage("chore: init").setAuthor("Dev", "dev@example.com").call();
+            git.remoteAdd().setName("origin").setUri(new org.eclipse.jgit.transport.URIish(bareRemote.toUri().toString())).call();
+            git.push().setRemote("origin").setRefSpecs(new org.eclipse.jgit.transport.RefSpec("refs/heads/main:refs/heads/main")).call();
+        }
+
+        Path wsA = tempDir.resolve("ws-a");
+        Path wsB = tempDir.resolve("ws-b");
+        service.cloneToWorkspace(bareRemote.toUri().toString(), wsA, GitWorkspaceService.DEFAULT_BRANCH);
+        service.cloneToWorkspace(bareRemote.toUri().toString(), wsB, GitWorkspaceService.DEFAULT_BRANCH);
+
+        Files.writeString(wsA.resolve("App.java"), "class App { int a = 1; }\n");
+        service.commitPhase(wsA, "refactor: from A");
+        service.pushBranch(wsA, GitWorkspaceService.DEFAULT_BRANCH);
+
+        Files.writeString(wsB.resolve("App.java"), "class App { int b = 2; }\n");
+        service.commitPhase(wsB, "refactor: from B");
+
+        GitWorkspaceException ex = assertThrows(
+                GitWorkspaceException.class,
+                () -> service.pushBranch(wsB, GitWorkspaceService.DEFAULT_BRANCH)
+        );
+        assertTrue(ex.getMessage().contains("REJECTED_NONFASTFORWARD"));
+    }
 }

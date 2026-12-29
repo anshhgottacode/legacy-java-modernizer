@@ -9,9 +9,14 @@ import org.eclipse.jgit.diff.RawTextComparator;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
@@ -135,6 +140,87 @@ public class GitWorkspaceService {
             return git.getRepository().getBranch();
         } catch (IOException e) {
             throw new GitWorkspaceException("Failed to read current branch in workspace " + normalizedWorkspace, e);
+        }
+    }
+
+    /**
+     * Pushes {@code branchName} to {@code origin} without credentials (for local/bare remotes).
+     */
+    public void pushBranch(Path workspaceDir, String branchName) {
+        pushBranch(workspaceDir, branchName, null);
+    }
+
+    /**
+     * Pushes {@code branchName} to {@code origin}, authenticating over HTTPS with {@code authToken}
+     * via {@code x-access-token} when provided. Throws {@link GitWorkspaceException} if any ref update fails.
+     */
+    public void pushBranch(Path workspaceDir, String branchName, String authToken) {
+        Path normalizedWorkspace = requireWorkspaceDir(workspaceDir);
+        String validatedBranch = requireNonBlank(branchName, "branchName");
+        RefSpec refSpec = new RefSpec("refs/heads/" + validatedBranch + ":refs/heads/" + validatedBranch);
+
+        try (Git git = Git.open(normalizedWorkspace.toFile())) {
+            var pushCommand = git.push()
+                    .setRemote("origin")
+                    .setRefSpecs(refSpec);
+            if (authToken != null && !authToken.isBlank()) {
+                pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider("x-access-token", authToken));
+            }
+            Iterable<PushResult> results = pushCommand.call();
+            for (PushResult result : results) {
+                for (RemoteRefUpdate update : result.getRemoteUpdates()) {
+                    RemoteRefUpdate.Status status = update.getStatus();
+                    if (status != RemoteRefUpdate.Status.OK
+                            && status != RemoteRefUpdate.Status.UP_TO_DATE) {
+                        String reason = update.getMessage() == null ? status.name() : status.name() + ": " + update.getMessage();
+                        throw new GitWorkspaceException(
+                                "Failed to push branch " + validatedBranch + " to origin (" + reason + ")"
+                        );
+                    }
+                }
+            }
+        } catch (GitAPIException | IOException e) {
+            throw new GitWorkspaceException("Failed to push branch " + validatedBranch + " from " + normalizedWorkspace, e);
+        }
+    }
+
+    /**
+     * Returns the configured URL for {@code remoteName} (e.g., {@code origin}), if present.
+     */
+    public Optional<String> remoteUrl(Path workspaceDir, String remoteName) {
+        Path normalizedWorkspace = requireWorkspaceDir(workspaceDir);
+        String validatedRemote = requireNonBlank(remoteName, "remoteName");
+        try (Git git = Git.open(normalizedWorkspace.toFile())) {
+            return Optional.ofNullable(git.getRepository().getConfig().getString("remote", validatedRemote, "url"));
+        } catch (IOException e) {
+            throw new GitWorkspaceException("Failed to read remote URL for " + validatedRemote + " in " + normalizedWorkspace, e);
+        }
+    }
+
+    /**
+     * Resolves the base branch name (e.g., {@code main} or {@code master}) for pull requests.
+     */
+    public String baselineBranch(Path workspaceDir) {
+        Path normalizedWorkspace = requireWorkspaceDir(workspaceDir);
+        try (Git git = Git.open(normalizedWorkspace.toFile())) {
+            Repository repo = git.getRepository();
+            Ref originHead = repo.exactRef("refs/remotes/origin/HEAD");
+            if (originHead != null && originHead.isSymbolic()) {
+                String target = originHead.getTarget().getName();
+                String prefix = "refs/remotes/origin/";
+                if (target.startsWith(prefix)) {
+                    return target.substring(prefix.length());
+                }
+            }
+            if (repo.exactRef("refs/heads/main") != null) {
+                return "main";
+            }
+            if (repo.exactRef("refs/heads/master") != null) {
+                return "master";
+            }
+            return BASELINE_BRANCH;
+        } catch (IOException e) {
+            throw new GitWorkspaceException("Failed to resolve baseline branch in " + normalizedWorkspace, e);
         }
     }
 
