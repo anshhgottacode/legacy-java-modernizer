@@ -91,6 +91,10 @@ class OpenRewriteRunnerTest {
                 "org.openrewrite.recipe:rewrite-migrate-java:RELEASE,org.openrewrite.recipe:rewrite-spring:RELEASE",
                 request.getProperties().getProperty("rewrite.recipeArtifactCoordinates")
         );
+        String envJavaHome = System.getenv("JAVA_HOME");
+        if (envJavaHome == null || envJavaHome.isBlank()) {
+            assertEquals(Path.of(System.getProperty("java.home")).toFile(), request.getJavaHome());
+        }
     }
 
     @Test
