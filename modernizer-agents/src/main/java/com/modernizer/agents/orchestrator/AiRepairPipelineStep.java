@@ -9,6 +9,8 @@ import com.modernizer.core.model.TestFailure;
 import com.modernizer.core.model.TestRunResult;
 import com.modernizer.git.GitWorkspaceService;
 import com.modernizer.refactor.ai.AiRefactorAgent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -32,6 +34,7 @@ import java.util.stream.Stream;
 public class AiRepairPipelineStep implements RepairStep {
 
     public static final int DEFAULT_MAX_FILES_PER_ATTEMPT = 3;
+    private static final Logger log = LoggerFactory.getLogger(AiRepairPipelineStep.class);
     private static final String DEFAULT_GUIDANCE = "Fix Java 21 / Spring Boot 3.4 compilation and test failures.";
     private static final Pattern CLASS_RESOURCE_PATTERN =
             Pattern.compile("([a-zA-Z_][a-zA-Z0-9_/]*)\\.class");
@@ -71,12 +74,20 @@ public class AiRepairPipelineStep implements RepairStep {
             return;
         }
 
+        boolean appliedAny = false;
         for (String relativeFile : targetFiles) {
             String guidance = guidanceForFile(normalizedRoot, plan, relativeFile);
-            aiRefactorAgent.repairFile(normalizedRoot, relativeFile, failingResult, guidance);
+            try {
+                aiRefactorAgent.repairFile(normalizedRoot, relativeFile, failingResult, guidance);
+                appliedAny = true;
+            } catch (IllegalStateException | IllegalArgumentException ex) {
+                // Skip invalid model patches (e.g., repeated blank CodePatch) so the orchestrator
+                // can continue remaining files or escalate cleanly to NEEDS_HUMAN_REVIEW with a report.
+                log.warn("Skipping AI repair attempt {} for {}: {}", attempt, relativeFile, ex.getMessage());
+            }
         }
 
-        if (Files.isDirectory(normalizedRoot.resolve(".git"))) {
+        if (appliedAny && Files.isDirectory(normalizedRoot.resolve(".git"))) {
             gitWorkspaceService.commitPhase(normalizedRoot, "refactor(ai): repair attempt " + attempt);
         }
     }

@@ -5,7 +5,7 @@
 - **Live Demo Pull Request (`spring-petclinic` `2.7.3` → `3.4.x` / Java `21`):** [anshhgottacode/petclinic-modernizer-demo#1](https://github.com/anshhgottacode/petclinic-modernizer-demo/pull/1) (`41/41 → 41/41`, `0` retries, `4,292` Ollama tokens, `$0.00`)
 - **Sample HTML Migration Report:** [`docs/reports/spring-petclinic-hybrid-report.html`](docs/reports/spring-petclinic-hybrid-report.html)
 - **Full 4×3 Ablation Results:** [`docs/BENCHMARK_RESULTS.md`](docs/BENCHMARK_RESULTS.md)
-- **Architecture Decision Records (`ADR-001`–`ADR-018`):** [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md)
+- **Architecture Decision Records (`ADR-001`–`ADR-020`):** [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md)
 - **2-Minute Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 
 ---
@@ -126,7 +126,7 @@ Remove-Item Env:GITHUB_TOKEN
 ---
 
 ## Known Limitations (Honest Engineering Boundaries)
-- **Blank `CodePatch` retries:** `qwen2.5-coder:7b` occasionally returns blank `updatedFullFileContent` on multi-bean Spring Security configs (observed on `legacy-security-portal` Mode 3 attempt 1); catching it inside `AiRepairPipelineStep` for clean `NEEDS_HUMAN_REVIEW` escalation is a straightforward follow-up.
+- **Blank `CodePatch` retries:** `qwen2.5-coder:7b` occasionally returns blank `updatedFullFileContent` on multi-bean Spring Security configs (observed on `legacy-security-portal` Mode 3 attempt 1 in the archived ablation table); `AiRepairPipelineStep` now catches repeated invalid-patch exceptions (`IllegalStateException` / `IllegalArgumentException`) and escalates cleanly to `NEEDS_HUMAN_REVIEW` without skipping the HTML report.
 - **Missing Maven dependency injection:** On `legacy-jdk8-apis`, Hybrid repaired `sun.misc.BASE64*` (`48 → 36` errors) but could not inject missing `jakarta.xml.bind-api` / `jaxb-runtime` dependencies into `pom.xml`.
 - **Context-window limit on large files:** Local `7B` models with default `4096`-token context stall when asked to rewrite whole `350+`-line `pom.xml` files in JSON (`spring-petclinic` Mode 2); OpenRewrite avoids this entirely in Hybrid mode.
 - **Layer 2 scope warnings on OpenRewrite edits:** OpenRewrite updates more files than the planner lists (e.g., Gradle/workflow files in `spring-petclinic`), producing benign `MEDIUM` out-of-scope warnings.
@@ -135,7 +135,7 @@ Remove-Item Env:GITHUB_TOKEN
 ---
 
 ## Team & Engineering Docs
-Built in 8 weeks by a 2-partner team with cross-PR reviews, shared `modernizer-core` contracts, and 18 recorded ADRs:
+Built in 8 weeks by a 2-partner team with cross-PR reviews, shared `modernizer-core` contracts, and 20 recorded ADRs:
 - **Partner A:** `modernizer-scanner`, `modernizer-sandbox`, `OpenRewriteRunner` (`modernizer-refactor`), `benchmark-repos`, metrics & Thymeleaf HTML report (`modernizer-cli`)
 - **Partner B:** `modernizer-agents`, `AiRefactorAgent` (`modernizer-refactor`), `modernizer-git`, Picocli CLI & `GitHubPrService` (`modernizer-cli`)
 - **Docs:** [`PROGRESS.md`](docs/PROGRESS.md) · [`ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) · [`BENCHMARK_RESULTS.md`](docs/BENCHMARK_RESULTS.md) · [`WEEK1_BREAKING_ERRORS.md`](docs/WEEK1_BREAKING_ERRORS.md) · [`DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
