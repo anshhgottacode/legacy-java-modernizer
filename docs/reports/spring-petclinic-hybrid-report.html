@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Legacy Java Modernizer — Migration Report</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #475569;
+            --accent: #1d4ed8;
+            --ok-bg: #dcfce7;
+            --ok-fg: #166534;
+            --warn-bg: #fef3c7;
+            --warn-fg: #92400e;
+            --bad-bg: #fee2e2;
+            --bad-fg: #991b1b;
+            --neutral-bg: #e2e8f0;
+            --neutral-fg: #334155;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 28px 18px 48px;
+            background: var(--bg);
+            color: var(--text);
+            font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .container { max-width: 1020px; margin: 0 auto; }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        h1 { margin: 0 0 4px; font-size: 22px; }
+        h2 { margin: 0 0 12px; font-size: 16px; }
+        h3 { margin: 14px 0 8px; font-size: 14px; color: var(--muted); }
+        .meta { color: var(--muted); font-size: 13px; }
+        .meta code {
+            background: #eef2ff;
+            color: #1e3a8a;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+        .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+        .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+        .badge-bad { background: var(--bad-bg); color: var(--bad-fg); }
+        .badge-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px 18px;
+            margin-bottom: 16px;
+        }
+        .kpi-card { margin-bottom: 0; }
+        .kpi-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+        .kpi-value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .kpi-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-variant-numeric: tabular-nums;
+        }
+        th, td {
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+        th {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: var(--muted);
+            background: #f1f5f9;
+        }
+        tfoot td { font-weight: 700; background: #f8fafc; }
+        ul { margin: 6px 0 0; padding-left: 20px; }
+        li { margin-bottom: 4px; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+        .empty { color: var(--muted); font-style: italic; margin: 4px 0 0; }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>Legacy Java Modernizer Report</h1>
+            <div class="meta">
+                Target: <code>https://github.com/anshhgottacode/petclinic-modernizer-demo.git</code> ·
+                Baseline: <span>Java 1.8 / Spring Boot 2.7.3</span> ·
+                Issues scanned: <strong>52</strong>
+            </div>
+            <div class="meta">Generated: 2026-12-29T16:09:12.024667500Z · Workspace: C:\Users\anshs\AppData\Local\Temp\modernizer-ws-14018787724352552047</div>
+            
+        </div>
+        <div>
+            <span class="badge  badge-ok">COMPLETED</span>
+        </div>
+    </header>
+
+    <section class="kpi-grid">
+        <div class="card kpi-card">
+            <div class="kpi-label">Compiler Errors</div>
+            <div class="kpi-value">0 → 0</div>
+            <div class="kpi-sub">Before (JDK 8) → After (JDK 21)</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Test Pass Rate</div>
+            <div class="kpi-value">41/41 → 41/41</div>
+            <div class="kpi-sub">Docker sandbox verification</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Reviewer Risk</div>
+            <div class="kpi-value">
+                <span class="badge  badge-warn">MEDIUM</span>
+            </div>
+            <div class="kpi-sub">Approved</div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label">Local LLM Cost</div>
+            <div class="kpi-value">$0.00</div>
+            <div class="kpi-sub">4292 tokens · 2 calls</div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Before vs After Metrics</h2>
+        <table>
+            <thead>
+            <tr>
+                <th>Metric</th>
+                <th>Before (JDK 8)</th>
+                <th>After (JDK 21)</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>Compilation</td>
+                <td>Pass</td>
+                <td>Pass</td>
+            </tr>
+            <tr>
+                <td>Compiler Errors</td>
+                <td>0</td>
+                <td>0</td>
+            </tr>
+            <tr>
+                <td>Tests Passed</td>
+                <td>41/41</td>
+                <td>41/41</td>
+            </tr>
+            <tr>
+                <td>Maven Build Time</td>
+                <td>230.39 s</td>
+                <td>132.58 s</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card">
+        <h2>Reviewer Verdict</h2>
+        <p class="meta">
+            Status:
+            <strong>Approved</strong> ·
+            Risk Level:
+            <span class="badge  badge-warn">MEDIUM</span>
+        </p>
+        
+        <div>
+            <h3>Human Review Warnings</h3>
+            <ul>
+                <li>Modified outside MigrationPlan scope: .github/workflows/maven-build.yml</li>
+                <li>Modified outside MigrationPlan scope: build.gradle</li>
+                <li>Modified outside MigrationPlan scope: gradle/wrapper/gradle-wrapper.jar</li>
+                <li>Modified outside MigrationPlan scope: gradle/wrapper/gradle-wrapper.properties</li>
+                <li>Modified outside MigrationPlan scope: gradlew</li>
+                <li>Modified outside MigrationPlan scope: gradlew.bat</li>
+                <li>Modified outside MigrationPlan scope: pom.xml</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/model/BaseEntity.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/model/NamedEntity.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/model/Person.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/owner/PetController.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/owner/PetType.java</li>
+                <li>Modified outside MigrationPlan scope: src/main/java/org/springframework/samples/petclinic/owner/PetTypeFormatter.java</li>
+                <li>Modified outside MigrationPlan scope: src/test/java/org/springframework/samples/petclinic/model/ValidatorTests.java</li>
+                <li>Modified outside MigrationPlan scope: src/test/java/org/springframework/samples/petclinic/owner/OwnerControllerTests.java</li>
+                <li>Modified outside MigrationPlan scope: src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java</li>
+            </ul>
+        </div>
+        
+    </section>
+
+    <section class="card">
+        <h2>Refactoring Breakdown (OpenRewrite vs AI)</h2>
+        <h3>OpenRewrite Deterministic Recipes (<span>9</span>)</h3>
+        <ul>
+            <li>
+                <strong>Replace javax.persistence.Table import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.persistence.Table</span>
+            </li>
+            <li>
+                <strong>Replace javax.persistence.Column import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.persistence.Column</span>
+            </li>
+            <li>
+                <strong>Replace javax.persistence.Entity import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.persistence.Entity</span>
+            </li>
+            <li>
+                <strong>Replace javax.validation.Valid import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.validation.Valid</span>
+            </li>
+            <li>
+                <strong>Replace javax.validation.ConstraintViolation import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.validation.ConstraintViolation</span>
+            </li>
+            <li>
+                <strong>Replace javax.validation.Validator import with jakarta.* equivalent</strong> —
+                <span class="mono">jakarta.validation.Validator</span>
+            </li>
+            <li>
+                <strong>Replace removed JDK 8 API javax.xml.bind.annotation.XmlElement with a supported Java 21 / Jakarta alternative</strong> —
+                <span class="mono">jakarta.xml.bind.annotation.XmlElement</span>
+            </li>
+            <li>
+                <strong>Replace removed JDK 8 API javax.xml.bind.annotation.XmlElement with a supported Java 21 / Jakarta alternative</strong> —
+                <span class="mono">jakarta.xml.bind.annotation.XmlElement</span>
+            </li>
+            <li>
+                <strong>Replace removed JDK 8 API javax.xml.bind.annotation.XmlRootElement with a supported Java 21 / Jakarta alternative</strong> —
+                <span class="mono">jakarta.xml.bind.annotation.XmlRootElement</span>
+            </li>
+        </ul>
+        
+
+        <h3>AI Semantic Refactor Steps (<span>0</span>)</h3>
+        
+        <p class="empty">None planned.</p>
+    </section>
+
+    <section class="card">
+        <h2>Self-Healing Loop Telemetry</h2>
+        <p class="meta">
+            AI repair attempts: <strong>0</strong> ·
+            Rollback triggered:
+            <span class="badge  badge-ok">NO</span>
+        </p>
+        <table>
+            <thead>
+            <tr>
+                <th>Attempt</th>
+                <th>Compiled</th>
+                <th>Compiler Errors</th>
+                <th>Failed Tests</th>
+                <th>Regressed</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>0</td>
+                <td>Yes</td>
+                <td>0</td>
+                <td>0</td>
+                <td>
+                    <span class="badge  badge-ok">NO</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        
+    </section>
+
+    <section class="card">
+        <h2>Local LLM Usage (Ollama)</h2>
+        <table>
+            <thead>
+            <tr>
+                <th>Agent</th>
+                <th>Calls</th>
+                <th>Prompt Tokens</th>
+                <th>Completion Tokens</th>
+                <th>Total Tokens</th>
+                <th>Inference Time</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td class="mono">MigrationPlannerAgent</td>
+                <td>1</td>
+                <td>2050</td>
+                <td>1084</td>
+                <td>3134</td>
+                <td>57.29 s</td>
+            </tr>
+            <tr>
+                <td class="mono">SemanticDiffReviewer</td>
+                <td>1</td>
+                <td>1134</td>
+                <td>24</td>
+                <td>1158</td>
+                <td>12.49 s</td>
+            </tr>
+            </tbody>
+            <tfoot>
+            <tr>
+                <td>Total</td>
+                <td>2</td>
+                <td>3184</td>
+                <td>1108</td>
+                <td>4292</td>
+                <td>69.78 s</td>
+            </tr>
+            </tfoot>
+        </table>
+        
+        <p class="meta">Estimated API Cost: <strong>$0.00</strong> (local Ollama inference)</p>
+    </section>
+
+    <footer>Generated by Legacy Java Modernizer</footer>
+</div>
+</body>
+</html>
