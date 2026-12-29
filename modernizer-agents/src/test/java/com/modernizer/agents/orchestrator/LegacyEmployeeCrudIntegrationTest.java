@@ -2,6 +2,10 @@ package com.modernizer.agents.orchestrator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modernizer.agents.planner.MigrationPlannerAgent;
+import com.modernizer.agents.reviewer.ReviewerAgent;
+import com.modernizer.agents.reviewer.SemanticDiffReviewer;
+import com.modernizer.agents.reviewer.TestIntegrityChecker;
+import com.modernizer.agents.reviewer.TestIntegrityReport;
 import com.modernizer.core.model.CompilerError;
 import com.modernizer.core.model.MigrationPlan;
 import com.modernizer.core.model.ReviewDecision;
@@ -35,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -207,7 +212,7 @@ class LegacyEmployeeCrudIntegrationTest {
     }
 
     @Test
-    void wiresAllPartnerAAndPartnerBProductionBeansTogether() {
+    void wiresAllPartnerAAndPartnerBProductionBeansTogether(@TempDir Path tempDir) {
         ChatModel chatModel = mock(ChatModel.class);
         ApplicationContextRunner runner = new ApplicationContextRunner()
                 .withBean(ChatClient.Builder.class, () -> ChatClient.builder(chatModel))
@@ -224,9 +229,41 @@ class LegacyEmployeeCrudIntegrationTest {
             assertEquals(1, ctx.getBeansOfType(OpenRewriteRunner.class).size());
             assertEquals(1, ctx.getBeansOfType(GitWorkspaceService.class).size());
             assertEquals(1, ctx.getBeansOfType(AiRepairPipelineStep.class).size());
+            assertEquals(1, ctx.getBeansOfType(SemanticDiffReviewer.class).size());
+            assertEquals(1, ctx.getBeansOfType(ReviewerAgent.class).size());
             assertEquals(1, ctx.getBeansOfType(MigrationOrchestratorService.PipelineHooks.class).size());
             assertInstanceOf(JavaParserCodeScanner.class, ctx.getBean(CodeScanner.class));
             assertInstanceOf(DockerTestRunner.class, ctx.getBean(TestRunner.class));
+
+            // Without a TestIntegrityChecker bean, PipelineHooks.reviewer fails closed.
+            MigrationOrchestratorService.PipelineHooks hooks =
+                    ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
+            ReviewDecision decision = hooks.reviewer().review(
+                    tempDir,
+                    new com.modernizer.core.model.MigrationManifest("repo", "8", "2.7.18", List.of(), 0, Map.of()),
+                    new MigrationPlan(List.of()),
+                    new TestRunResult(true, true, 0, 0, 10L, List.of(), List.of())
+            );
+            assertFalse(decision.approved());
+            assertEquals(RiskLevel.HIGH, decision.riskLevel());
+            assertTrue(decision.blockedReasons().getFirst().contains("returned no report"));
+        });
+
+        // When a TestIntegrityChecker bean is registered, ReviewerAgent picks it up automatically.
+        runner.withBean(
+                TestIntegrityChecker.class,
+                () -> (repo, manifest) -> new TestIntegrityReport(0, Map.of(), List.of(), List.of())
+        ).run(ctx -> {
+            MigrationOrchestratorService.PipelineHooks hooks =
+                    ctx.getBean(MigrationOrchestratorService.PipelineHooks.class);
+            ReviewDecision decision = hooks.reviewer().review(
+                    tempDir,
+                    new com.modernizer.core.model.MigrationManifest("repo", "8", "2.7.18", List.of(), 0, Map.of()),
+                    new MigrationPlan(List.of()),
+                    new TestRunResult(true, true, 0, 0, 10L, List.of(), List.of())
+            );
+            assertTrue(decision.approved());
+            assertEquals(RiskLevel.LOW, decision.riskLevel());
         });
     }
 

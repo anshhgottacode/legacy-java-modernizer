@@ -1,6 +1,7 @@
 package com.modernizer.agents.orchestrator;
 
 import com.modernizer.agents.orchestrator.MigrationOrchestratorService.PipelineHooks;
+import com.modernizer.agents.reviewer.ReviewerAgent;
 import com.modernizer.core.mock.MockCodeScanner;
 import com.modernizer.core.mock.MockTestRunner;
 import com.modernizer.core.model.MigrationPlan;
@@ -47,11 +48,13 @@ public class AgentsDefaultConfig {
     public PipelineHooks defaultPipelineHooks(
             ObjectProvider<OpenRewriteRunner> openRewriteRunnerProvider,
             ObjectProvider<AiRepairPipelineStep> aiRepairStepProvider,
-            ObjectProvider<GitWorkspaceService> gitWorkspaceServiceProvider
+            ObjectProvider<GitWorkspaceService> gitWorkspaceServiceProvider,
+            ObjectProvider<ReviewerAgent> reviewerAgentProvider
     ) {
         OpenRewriteRunner openRewriteRunner = openRewriteRunnerProvider.getIfAvailable();
         AiRepairPipelineStep aiRepairStep = aiRepairStepProvider.getIfAvailable();
         GitWorkspaceService gitWorkspaceService = gitWorkspaceServiceProvider.getIfAvailable();
+        ReviewerAgent reviewerAgent = reviewerAgentProvider.getIfAvailable();
 
         BiConsumer<Path, MigrationPlan> deterministicRefactor = openRewriteRunner == null
                 ? (repo, plan) -> {}
@@ -88,10 +91,13 @@ public class AgentsDefaultConfig {
                         gitWorkspaceService.resetToCommit(repo, checkpointRef);
                     }
                 };
+        MigrationOrchestratorService.ReviewStep reviewer = reviewerAgent == null
+                ? (repo, manifest, plan, result) -> new ReviewDecision(true, RiskLevel.LOW, List.of(), List.of())
+                : reviewerAgent::review;
         return new PipelineHooks(
                 deterministicRefactor,
                 aiRepair,
-                (repo, manifest, plan, result) -> new ReviewDecision(true, RiskLevel.LOW, List.of(), List.of()),
+                reviewer,
                 (repo, plan, result, decision) -> "stub://pr/week3-dry-run",
                 checkpoint,
                 rollback
