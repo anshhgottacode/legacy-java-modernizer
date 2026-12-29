@@ -1,6 +1,8 @@
 package com.modernizer.agents.orchestrator;
 
 import com.modernizer.agents.planner.MigrationPlannerAgent;
+import com.modernizer.agents.reviewer.TestIntegrityChecker;
+import com.modernizer.agents.reviewer.TestIntegrityReport;
 import com.modernizer.core.model.CompilerError;
 import com.modernizer.core.model.TestRunResult;
 import com.modernizer.core.port.CodeScanner;
@@ -24,6 +26,7 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +50,12 @@ class AiRepairOrchestratorLiveTest {
         @Primary
         CodeScanner javaParserCodeScanner() {
             return new JavaParserCodeScanner();
+        }
+
+        @Bean
+        TestIntegrityChecker stubIntegrityChecker() {
+            // Test fixture has no src/test/java; Partner A's AstIntegrityChecker replaces this in production.
+            return (repo, manifest) -> new TestIntegrityReport(0, Map.of(), List.of(), List.of());
         }
     }
 
@@ -139,15 +148,20 @@ class AiRepairOrchestratorLiveTest {
         );
 
         MigrationRunReport report = orchestrator.run(workspace);
+        String diff = gitWorkspaceService.diffFromBaseline(workspace);
 
-        assertEquals(OrchestratorState.COMPLETED, report.finalState());
+        System.out.println("=== AiRepairOrchestratorLiveTest Diff ===\n" + diff);
+        System.out.println("=== AiRepairOrchestratorLiveTest Review ===");
+        System.out.println(report.reviewDecision());
+
+        assertEquals(OrchestratorState.COMPLETED, report.finalState(),
+                "Expected COMPLETED, reviewDecision=" + report.reviewDecision());
         assertEquals(1, report.repairAttempts());
 
         String patched = Files.readString(workspace.resolve(SECURITY_PATH));
         assertFalse(patched.contains("WebSecurityConfigurerAdapter"));
         assertTrue(patched.contains("SecurityFilterChain"));
 
-        String diff = gitWorkspaceService.diffFromBaseline(workspace);
         assertTrue(diff.contains("-public class SecurityConfig extends WebSecurityConfigurerAdapter"));
         assertTrue(diff.contains("SecurityFilterChain"));
         assertEquals(List.of(SECURITY_PATH), gitWorkspaceService.changedFilesFromBaseline(workspace));

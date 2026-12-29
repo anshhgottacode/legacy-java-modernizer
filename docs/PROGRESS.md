@@ -3,13 +3,13 @@
 > **Rule:** Update this file at every milestone and before closing a weekly conversation. Every new week's conversation MUST read this file first so completed work is never repeated and scope stays locked to the active week.
 
 ## Current State
-- **Last Completed Week:** Week 5 — *The Self-Healing Loop (`AI Refactor ⇄ Docker Test Runner`) & Curated 4-Repo Benchmark Suite* (**Both partners complete and merged on `main`: #7 `7c83178` & #8 `e98886b`**)
-- **Active Week:** **Week 6** — *Reviewer Agent & Anti-Cheating Guardrails* (**Partner A complete on `feat/ast-integrity-week6`; Partner B pending `ReviewerAgent`**)
+- **Last Completed Week:** Week 6 — *Reviewer Agent & Anti-Cheating Guardrails* (**Partner A merged on `main` `#9` `dac0ffc`; Partner B integrated on `feat/reviewer-week6`**)
+- **Next Active Week:** **Week 7** — *CLI, GitHub PR Automation & Metrics Report* (`modernizer-cli` Picocli + `GitHubPrService` for Partner B; `MetricsCollector` + Thymeleaf report for Partner A)
 - **Team Split:** Partner A (`scanner`, `sandbox`, OpenRewrite, `benchmark-repos`) | Partner B (`agents`, AI repair, `git`, `cli`)
 
 ---
 
-## Week 6 Status (`In Progress` — Partner A Complete on `feat/ast-integrity-week6`, Partner B Pending)
+## Week 6 Status (`Complete` — Partner A Merged `#9` `dac0ffc`, Partner B Integrated on `feat/reviewer-week6`)
 
 ### Completed & Verified (Partner A)
 - **Doc Verification Cleanup:** Fixed Week 5 merge leftovers in `docs/PROGRESS.md` (PR #8 merged status, removed stale `ADR-014` TODO note) and reordered `ADR-013` before `ADR-014` with a blank separator line in `docs/ARCHITECTURE_DECISIONS.md`.
@@ -24,10 +24,28 @@
 - **Full 8-Module Reactor Verification (`mvn clean test -B`):**
   - **`BUILD SUCCESS` (`02:32 min`, `99` run, `0` failures, `0` errors, `5` skipped):** `core`: `7/7`, `scanner`: `26/26`, `sandbox`: `13` run / `2` live Docker skipped (Docker Desktop stopped), `refactor`: `10` run / `1` gated live skipped, `git`: `11/11`, `agents`: `32` run / `2` gated live skipped (all 4 Ollama live tests passed), `cli`: `0`.
 
-### Partner B Handoff Contract (Week 6 — `ReviewerAgent`)
-- Call `new AstIntegrityChecker().check(repoPath, manifest)` (or pass `baselineDisabledPerFile` captured pre-migration via `countDisabledPerFile(baselineRepo)` for repos with pre-existing skips like `spring-petclinic`).
-- If `!report.passed()`, reject immediately with `new ReviewDecision(false, RiskLevel.HIGH, report.messages(), warnings)` before running LLM semantic diff review.
-- **Note:** `modernizer-agents` already depends on `modernizer-scanner` via `PartnerAPortsConfig`. No changes were made to `modernizer-core`.
+### Completed & Verified (Partner B)
+- **Day 1 — Deterministic Anti-Cheat Layer & `TestIntegrityChecker` Seam (`modernizer-agents`):**
+  - Added `com.modernizer.agents.reviewer.TestIntegrityReport` (defensively copied record) and `TestIntegrityChecker` (`@FunctionalInterface` seam) inside `modernizer-agents` (`ADR-016`).
+  - Built `ReviewerAgent` Layer 1 (fail-fast `HIGH`, `approved = false` on failed compile/tests, `null` integrity report, dropped test count, dropped/missing file assertions, removed `@Test` methods, added `@Disabled`/`@Ignore`, or verbatim `AstIntegrityChecker` violations) and Layer 2 (`MEDIUM` warnings for edits outside `MigrationPlan` scope, with Windows/POSIX path normalization and conservative `Math::min` duplicate-key merging).
+- **Day 2 — Scoped `SemanticDiffReviewer` (`modernizer-agents`):**
+  - Added `SemanticReviewResult` and `SemanticDiffReviewer` filtering unified diffs to security, config, filter, auth, entity/model, repository, and `src/main/resources/*.properties|yml|yaml` files (excluding `src/test/**`), capping prompts at `2,500` chars/file and `8,000` chars total, reusing `ADR-008` JSON extraction + `MAX_PARSE_ATTEMPTS = 2`, normalizing severity (`blockingRegressions` → `HIGH`, `warnings` → ≥ `MEDIUM`), and failing safe to a `MEDIUM` manual-check warning on unparseable/unavailable LLM responses.
+- **Day 3 — Hybrid Verdict Composition & Spring DI Wiring:**
+  - Added 3-arg `ReviewerAgent` constructors accepting `SemanticDiffReviewer`, single-pass `changedFilesProvider` snapshot, Layer 1 short-circuit before Layer 2/3, and `maxRisk(...)` aggregation preserving scope warnings alongside blocking semantic regressions.
+  - Registered `@ConditionalOnMissingBean` `SemanticDiffReviewer`, `TestIntegrityChecker` (wired directly to Partner A's merged `AstIntegrityChecker`), and `ReviewerAgent` in `ModernizerPipelineConfig`, and wired `ObjectProvider<ReviewerAgent>` into `AgentsDefaultConfig.defaultPipelineHooks(...)`.
+- **Day 4 — Live Ollama Anti-Cheat & Semantic Review Verification + Real False-Positive Fix:**
+  - Built `ReviewerAgentLiveTest` (4 tests against isolated `GitWorkspaceService` snapshots of `benchmark-repos/legacy-employee-crud` and live `qwen2.5-coder:7b`).
+  - Tightened `SYSTEM_PROMPT` to compare `-` vs `+` lines without copy-pasteable `(e.g., ...)` checklist phrases, added `reconcileBaselineFacts(...)` (`csrfAlreadyDisabledInBaseline(...)` checking both removed `-` and context ` ` lines) to downgrade CSRF-disablement false positives to `MEDIUM` warnings only when baseline already disabled CSRF (newly disabled CSRF stays `HIGH`), and switched `diff.strip()` → `diff.stripTrailing()` to preserve leading context-line spaces.
+  - Live verdicts observed (`ReviewerAgentLiveTest` **`4/4` pass**, `35.65 s`): clean Security 6 → `approved=true, MEDIUM`; `/api/employees/**` `permitAll()` widening → `approved=false, HIGH`; deleted/disabled `@Test` + assertion drop → `approved=false, HIGH`; `ADMIN → USER` downgrade → `approved=false, HIGH`.
+  - `AiRepairOrchestratorLiveTest` **`1/1` pass** (`178.2 s`): `approved=true, riskLevel=MEDIUM`.
+- **Day 5 — Week 6 Integration & Closeout:**
+  - Rebased `feat/reviewer-week6` onto Partner A's `origin/main` (`dac0ffc`), wired Partner A's real `AstIntegrityChecker` into `ModernizerPipelineConfig` via `AstIntegrityCheckerAdapter` (preserving `ReviewerAgent`'s fail-closed `null`-report guarantee), and added `AstIntegrityCheckerAdapterTest` (`2/2` pass).
+  - Verified combined Week 6 Partner A + B suite (`mvn -pl modernizer-scanner,modernizer-sandbox,modernizer-agents,modernizer-cli -am ... test -B`): **`BUILD SUCCESS` (`24.040 s`, `0` failures, `0` errors; `AstIntegrityCheckerTest`: `8/8`, `CompilerErrorLogParserTest`: `4/4`, `agents` subset: `44` run / `1` flag-gated live skip incl. `AstIntegrityCheckerAdapterTest`: `2/2`, `ReviewerAgentTest`: `9/9`, `SemanticDiffReviewerTest`: `7/7`, `LegacyEmployeeCrudIntegrationTest`: `2/2`, `modernizer-cli`: `SUCCESS`)**.
+  - Documented `ADR-016` in `docs/ARCHITECTURE_DECISIONS.md`.
+
+### Handoff Notes for Week 7
+- **Pre-existing `@Disabled` support:** `AstIntegrityCheckerAdapter` supports an optional `baselineDisabledPerFile` map from `AstIntegrityChecker.countDisabledPerFile(baselineRepo)` for repos like `spring-petclinic` (`CrashControllerTests`). Pass it in Week 7 CLI/runner setup when snapshotting baseline repos.
+- **Note on flag-gated tests:** `OpenRewriteRunnerTest` live (`-Dmodernizer.live.openrewrite=true`), `PartnerAPortsWiringTest` live checkpoint (`-Dmodernizer.live.checkpoint=true`), and `SelfHealingLoopLiveTest` (`-Dmodernizer.live.week5=true`) remain opt-in.
 
 ---
 
@@ -193,8 +211,10 @@
 
 ---
 
-## Next Week Entry Scope: Week 7 — CLI, GitHub PR Automation & Metrics Report *(after Partner B finishes Week 6)*
-- **Partner B Remaining in Week 6 (`ReviewerAgent` in `modernizer-agents`):**
-  - Hard deterministic rules: invoke Partner A's `AstIntegrityChecker` (reject with `RiskLevel.HIGH` on `!report.passed()`); flag out-of-plan file edits using `GitWorkspaceService.changedFilesFromBaseline`.
-  - LLM semantic review of security/config/persistence diffs via `GitWorkspaceService.diffFromBaseline` (catching drifts like `permitAll()` openings or `ADMIN` → `USER` role downgrades), wired into `PipelineHooks.reviewer` to return `ReviewDecision`.
-- **Week 7 Preview:** Picocli CLI + fat JAR packaging in `modernizer-cli` (`ADR-002`), GitHub PR creation in `modernizer-git`, and HTML migration metrics report.
+## Next Week Entry Scope: Week 7 — CLI, GitHub PR Automation & Metrics Report
+- **Partner A Focus (Week 7 — `MetricsCollector` + Thymeleaf HTML Report):**
+  - Build `MetricsCollector` and Thymeleaf HTML migration report summarizing before/after test counts, assertions, issues fixed, repair iterations, and `ReviewDecision` risk.
+- **Partner B Focus (Week 7 — `modernizer-cli` + `GitHubPrService`):**
+  - Enable `spring-boot-maven-plugin` (`repackage`) strictly in `modernizer-cli` (`ADR-002`) and build Picocli command (`upgrade --repo <url-or-path> --open-pr --max-retries 4`).
+  - Build `GitHubPrService` via Spring `RestClient` (`POST /repos/{owner}/{repo}/pulls`) pushing the `JGit` branch and opening a PR summarizing OpenRewrite vs AI repairs, `ReviewDecision` risk/warnings, and before/after metrics.
+  - Capture `AstIntegrityChecker.countDisabledPerFile(baselineRepo)` when initializing workspaces for repos with pre-existing skips (e.g., `spring-petclinic`).
