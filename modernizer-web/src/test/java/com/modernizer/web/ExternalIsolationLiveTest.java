@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named = "modernizer.live.isolation", matches = "true")
 class ExternalIsolationLiveTest {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String TAG = "maven:3.9-eclipse-temurin-21";
+    private static final String TAG = System.getProperty("modernizer.external.image", "maven:3.9-eclipse-temurin-21");
 
     @Test void liveDockerPolicyAndNonRootNetworklessProbe() throws Exception {
         String image = docker(List.of("docker", "image", "inspect", "--format", "{{.Id}}", TAG), 20).trim();

@@ -96,7 +96,11 @@ public final class CompilerErrorLogParser {
         if (repoRoot == null) {
             return "";
         }
-        String unix = repoRoot.toAbsolutePath().normalize().toString().replace('\\', '/');
+        // A Windows absolute path in a log/test is relative to Path on Linux.
+        // Preserve the drive prefix instead of prepending the Linux working directory.
+        String raw = repoRoot.toString().replace('\\', '/');
+        Path normalized = raw.matches("^[A-Za-z]:/.*") ? Path.of(raw).normalize() : repoRoot.toAbsolutePath().normalize();
+        String unix = normalized.toString().replace('\\', '/');
         return unix.endsWith("/") ? unix : unix + "/";
     }
 
