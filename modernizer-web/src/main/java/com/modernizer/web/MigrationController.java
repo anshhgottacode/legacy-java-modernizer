@@ -31,7 +31,7 @@ public class MigrationController implements WebMvcConfigurer {
     @GetMapping("/health")
     public ResponseEntity<Map<String, Object>> health() {
         return noStore(Map.of("ready", jobs.ready() && authorization.enabled(), "provider", "configured CLI",
-                "scope", "bundled benchmarks"));
+                "scope", jobs.externalReady() ? "bundled benchmarks and pinned public repositories" : "bundled benchmarks", "externalReady", jobs.externalReady()));
     }
 
     @PostMapping("/jobs")
@@ -60,7 +60,24 @@ public class MigrationController implements WebMvcConfigurer {
         var path = jobs.report(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"migration-report.html\"")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noStore())
+                .body(new FileSystemResource(path));
+    }
+
+    @GetMapping("/jobs/{id}/artifacts/{kind}")
+    public ResponseEntity<FileSystemResource> artifact(@RequestHeader(value = "Authorization", required = false) String auth,
+                                                         @PathVariable UUID id, @PathVariable String kind) {
+        authorization.authorizeRead(bearer(auth),id);
+        String name = switch (kind) {
+            case "source" -> ExternalArtifacts.SOURCE;
+            case "changes" -> ExternalArtifacts.CHANGES;
+            default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        };
+        var path = jobs.artifact(id,name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\""+name+"\"")
+                .header("X-Content-Type-Options","nosniff").cacheControl(CacheControl.noStore())
                 .body(new FileSystemResource(path));
     }
 

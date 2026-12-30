@@ -2,6 +2,7 @@ package com.modernizer.cli;
 
 import com.modernizer.agents.orchestrator.AgentsDefaultConfig;
 import com.modernizer.agents.orchestrator.AiRepairPipelineStep;
+import com.modernizer.agents.orchestrator.DeterministicDependencyTestRunner;
 import com.modernizer.agents.orchestrator.MigrationOrchestratorService;
 import com.modernizer.agents.orchestrator.MigrationOrchestratorService.CheckpointStep;
 import com.modernizer.agents.orchestrator.MigrationOrchestratorService.PipelineHooks;
@@ -324,9 +325,16 @@ public class UpgradeExecutionService {
                 rollback
         );
 
+        TestRunner activeTestRunner = mode == ExecutionMode.OPENREWRITE_ONLY
+                && Boolean.getBoolean("modernizer.isolated-worker")
+                ? new DeterministicDependencyTestRunner(testRunner, repo -> {
+                    if (Files.isDirectory(repo.resolve(".git"))) {
+                        gitWorkspaceService.commitPhase(repo, "refactor: restore JDK-removed dependencies");
+                    }
+                }) : testRunner;
         MigrationOrchestratorService orchestrator = new MigrationOrchestratorService(
                 codeScanner,
-                testRunner,
+                activeTestRunner,
                 activePlanner,
                 hooks,
                 effectiveMaxRetries

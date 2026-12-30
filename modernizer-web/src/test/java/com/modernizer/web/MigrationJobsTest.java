@@ -6,7 +6,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MigrationJobsTest {
-    @Test void validatesOnlyBundledReposAndBoundedRetries() {
+    @Test void validatesLegacyBenchmarkFormatAndBoundedRetries() {
         assertTrue(MigrationJobs.valid(new MigrationJobs.Request("spring-petclinic", "hybrid", 3)));
         assertFalse(MigrationJobs.valid(new MigrationJobs.Request("../../etc", "hybrid", 3)));
         assertFalse(MigrationJobs.valid(new MigrationJobs.Request("https://github.com/unknown/repo", "hybrid", 3)));

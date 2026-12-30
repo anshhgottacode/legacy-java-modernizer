@@ -9,6 +9,19 @@
 
 ---
 
+## Deployment Phase 3 — External repository support (local acceptance passed; PR pending)
+
+- Baseline: Phase 2 PR #17, commit `1e100ef`; branch `feat/external-repository-isolation`, led by Partner A. Original eight-week scope remains complete.
+- Exact public GitHub URL + immutable commit grants, conservative eligibility, anonymous fixed-host acquisition, Git blob verification, bounded downloads, path/link/submodule/LFS rejection and temporary workspace cleanup integrated.
+- Separate network-disabled, non-root, resource-bounded Docker worker with offline Maven seed and immutable image ID; no host binds, socket or secrets. Existing benchmark modes, archives, Ollama and authorization policies preserved.
+- OpenRewrite-only external execution, zero AI retries; deterministic JAXB dependency remediation and offline dependency indexing resolved PetClinic migration failures. Hybrid/LLM-only external execution remains gated pending a verified model boundary. Missing cached dependencies fail; not arbitrary repository compatibility.
+- Job-scoped downloads: sanitized report, validated source ZIP and file-level SHA-256 changes manifest. No upstream write. Cleanup and access isolation checked.
+- Windows default web suite: 30 passed, 5 opt-in skipped, 0 failed. Live Docker isolation 2/2, acquisition 1/1, worker 1/1, external HTTP API integration 1/1 (80.02 s). Frontend production build passed.
+- Browser end-to-end acceptance: external PetClinic commit `276880edef4c3d1029865d19d6d28e982b9d4d01`, COMPLETED, 41/41 tests before and after, Java 8 → 21, Boot 2.7.3 → 3.4.13, zero compile errors, zero AI calls. Downloaded ZIP passed CRC (108 entries); 19 modified file hashes matched downloaded bytes and the original bundled baseline after line-ending normalization.
+- Local acceptance used the incrementally built worker image; fresh consolidated build, broader repository matrix, hostile-code and cloud runtime certification remain unverified. External execution is off by default; no Azure resources provisioned, no paid service required. Consolidated commit and PR remain operator steps.
+
+---
+
 ## Deployment Phase 2 — Owner/co-admin authorization (implementation checkpoint; local acceptance passed)
 
 - Local Maven tests: 10/10 passed.

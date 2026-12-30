@@ -4,6 +4,8 @@ import com.modernizer.core.port.CodeScanner;
 import com.modernizer.core.port.TestRunner;
 import com.modernizer.refactor.openrewrite.OpenRewriteRunner;
 import com.modernizer.sandbox.DockerTestRunner;
+import com.modernizer.sandbox.IsolatedWorkerTestRunner;
+import java.nio.file.Path;
 import com.modernizer.scanner.JavaParserCodeScanner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -26,12 +28,14 @@ public class PartnerAPortsConfig {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(TestRunner.class)
     public TestRunner dockerTestRunner() {
-        return DockerTestRunner.createDefault();
+        return Boolean.getBoolean("modernizer.isolated-worker")
+                ? new IsolatedWorkerTestRunner() : DockerTestRunner.createDefault();
     }
 
     @Bean
     @ConditionalOnMissingBean(OpenRewriteRunner.class)
     public OpenRewriteRunner openRewriteRunner() {
-        return new OpenRewriteRunner();
+        return Boolean.getBoolean("modernizer.isolated-worker")
+                ? new OpenRewriteRunner(Path.of("/opt/modernizer/mvn-safe")) : new OpenRewriteRunner();
     }
 }

@@ -58,6 +58,11 @@ public final class OpenRewriteRunner {
         this(new DefaultInvoker(), null);
     }
 
+    /** Use an operator-supplied Maven executable, bypassing repository wrappers. */
+    public OpenRewriteRunner(Path mavenExecutable) {
+        this(new DefaultInvoker(), Objects.requireNonNull(mavenExecutable));
+    }
+
     OpenRewriteRunner(Invoker invoker, Path explicitMavenExecutable) {
         this.invoker = Objects.requireNonNull(invoker, "invoker must not be null");
         this.explicitMavenExecutable = explicitMavenExecutable;

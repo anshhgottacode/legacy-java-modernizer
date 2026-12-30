@@ -9,6 +9,8 @@ param(
     [ValidateRange(1,20)][int]$MaxRuns = 3,
     [ValidateSet("spring-petclinic","legacy-employee-crud","legacy-security-portal","legacy-jdk8-apis")]
     [string]$Repository = "spring-petclinic",
+    [string]$RepositoryUrl,
+    [string]$CommitSha,
     [ValidateSet("hybrid","openrewrite-only","llm-only")][string]$Mode = "hybrid",
     [ValidateRange(0,3)][int]$MaxRetries = 3,
     [guid]$GrantId
@@ -20,6 +22,14 @@ $uri = [uri]$base
 if (-not $uri.IsAbsoluteUri -or $uri.AbsolutePath -ne "/api" -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
     ($uri.Scheme -ne "https" -and -not ($uri.Scheme -eq "http" -and $uri.IsLoopback))) {
     throw "Use the trusted runner's HTTPS /api URL, or HTTP loopback for local development."
+}
+if ($RepositoryUrl -or $CommitSha) {
+    if ($Action -ne "Issue" -or -not $RepositoryUrl -or -not $CommitSha -or $PSBoundParameters.ContainsKey("Repository")) {
+        throw "For an external grant, use -Action Issue with both -RepositoryUrl and -CommitSha (not -Repository)."
+    }
+    if ($CommitSha -cnotmatch '^[0-9a-fA-F]{40}$' -or $CommitSha -eq ("0" * 40)) {
+        throw "Provide the approved full 40-character Git commit SHA."
+    }
 }
 if ($Action -eq "Revoke" -and (-not $GrantId -or $GrantId -eq [guid]::Empty)) { throw "Provide -GrantId for a grant revocation." }
 
@@ -49,7 +59,12 @@ if ($Action -in @("Open","Delegate")) {
     $request.Body = @{ minutes = $Minutes; maxRuns = $MaxRuns } | ConvertTo-Json -Compress
 } elseif ($Action -eq "Issue") {
     $request.ContentType = "application/json"
-    $request.Body = @{ repository = $Repository; mode = $Mode; maxRetries = $MaxRetries } | ConvertTo-Json -Compress
+    if ($RepositoryUrl) {
+        # The server validates/canonicalizes the exact repository and revision. No Git operation here.
+        $request.Body = @{ repositoryType = "external"; repositoryUrl = $RepositoryUrl; commitSha = $CommitSha; mode = $Mode; maxRetries = $MaxRetries } | ConvertTo-Json -Compress
+    } else {
+        $request.Body = @{ repository = $Repository; mode = $Mode; maxRetries = $MaxRetries } | ConvertTo-Json -Compress
+    }
 }
 try {
     # Issue intentionally returns a raw guest token once; do not save or transcript this output.
