@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
+import java.util.logging.Logger;
 
 @Service
 public class MigrationJobs {
@@ -18,7 +19,8 @@ public class MigrationJobs {
     static final Set<String> MODES = Set.of("hybrid", "openrewrite-only", "llm-only");
     private static final Pattern STAGE = Pattern.compile("Stage (SCAN|BASELINE_TEST|PLAN|DETERMINISTIC_REFACTOR|TEST_LOOP|REVIEW|PR)\\b");
     private static final int MAX_LOGS = 400;
-    private static final int MAX_JOBS = 12;
+    static final int MAX_JOBS = 12;
+    private static final Logger LOG = Logger.getLogger(MigrationJobs.class.getName());
     private final Path root, directory, jar;
     private final long timeoutMinutes;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -92,6 +94,8 @@ public class MigrationJobs {
             // A public benchmark run must never inherit GitHub or unrelated API credentials.
             builder.environment().remove("GITHUB_TOKEN");
             builder.environment().remove("MODERNIZER_TOKEN");
+            builder.environment().remove("MODERNIZER_OWNER_TOKEN");
+            builder.environment().remove("MODERNIZER_CO_ADMIN_TOKEN");
             process = builder.start();
             job.process = process;
             Process child = process;
@@ -118,6 +122,7 @@ public class MigrationJobs {
         } finally {
             job.finishedAt = Instant.now();
             job.process = null;
+            LOG.info(() -> "JOB_FINISHED jobId=" + job.id + " status=" + job.status + " finishedAt=" + job.finishedAt);
         }
     }
 
