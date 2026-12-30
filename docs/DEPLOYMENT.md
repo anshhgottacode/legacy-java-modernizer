@@ -121,21 +121,15 @@ In Live execution, select custom repository, enter the exact approved URL and SH
 
 ## Azure student VM (on demand only)
 
-Do not upgrade the subscription or remove its spending limit. No resources are provisioned by this repository. Review actual regional pricing, remaining credits, allowed VM SKUs and quota before creating any resource.
-
-1. In Azure Portal, confirm Azure for Students and select a Linux VM with approximately 4 vCPUs / 16 GiB RAM; compare prices and availability (non-burstable may be preferable for model inference). Select a modest OS disk with room for Maven cache, images and the 4.7 GB Ollama model. Avoid paid add-ons. Review disks/IP and network charges. Use SSH key authentication.
-2. Restrict inbound SSH to your IP; allow HTTPS (443), plus HTTP (80) for certificate issuance only. Do not allow 8080, 11434 or Docker TCP.
-3. Install Ubuntu OpenJDK 21, Maven 3.9+, Git, Docker Engine and Ollama using their official installation instructions. Start Docker/Ollama, pull qwen2.5-coder:7b and the Java 8/21 Maven images. Install Caddy using its official packages.
-4. Copy or clone the reviewed project into /opt/modernizer. Create a dedicated system user **modernizer** with a home directory and Docker group membership. Ensure it owns /opt/modernizer and /var/lib/modernizer and can write its Maven cache. Build as that user (not root); ensure JAVA_HOME/MAVEN_HOME or PATH targets JDK 21/Maven. Run the web API tests before starting it.
-5. Copy deploy/modernizer.env.example to /etc/modernizer/modernizer.env, chmod 600, generate distinct strong secrets (openssl rand -hex 32 per key) and fill in MODERNIZER_OWNER_TOKEN and optionally MODERNIZER_CO_ADMIN_TOKEN, plus the exact Pages origin (scheme and host only). Keep the keys out of Git and the frontend build. This is a future provisioning step; do not provision or enable public external execution without separate target-environment review and explicit owner approval.
-6. Copy deploy/modernizer.service to /etc/systemd/system/modernizer.service, then sudo systemctl daemon-reload and sudo systemctl enable --now modernizer. Check journalctl -u modernizer, and curl http://127.0.0.1:8080/api/health. Test Docker/Ollama as that service user.
-7. Create a DNS name pointing to the VM's public IP (use an available Azure public IP DNS label or a hostname you own). Replace YOUR-RUNNER-HOST in deploy/Caddyfile.example with that actual name, install as /etc/caddy/Caddyfile and reload Caddy. Verify https://HOST/api/health before entering https://HOST/api in the website. HTTPS is mandatory for a public Pages site; never bypass certificate checks.
-8. Run one PetClinic live integration test; check tests, report, duration, memory and credit usage. Failures/timeouts need review. At timeout, the API disables further jobs until an operator inspects Docker/Maven processes and restarts it. Inspect/remove only orphaned Modernizer containers and expired job folders; Docker containers may outlive a killed CLI. History is in-memory and lost on service restart; saved reports remain on disk until removed.
-9. When finished, use Azure Portal **Stop** and check status **Stopped (deallocated)**. Configure Azure VM auto-shutdown as a safety net, but avoid interrupting active demos. Disks and some networking may still consume credits. Delete resources when no longer needed. Keep the spending limit on.
+Phase 4 uses the owner-approved Central India D4s_v4 configuration after the East US policy rejection, with owner-operated scripts. See [Azure setup, cost controls and target acceptance](AZURE_DEPLOYMENT.md).
+Remote Azure acceptance passed for bundled Hybrid and pinned external OpenRewrite-only PetClinic (41/41 tests required for each, authenticated report and source downloads, 19 verified changed-file hashes). The owner reported deallocation, and the public benchmark archive was checked afterward. Browser live-job/download clicks were not separately repeated. Do not
+provision unapproved resources, upgrade the student subscription or remove its
+spending protection. Ollama remains local; external jobs remain OpenRewrite-only
+and fail closed until the fresh worker image is accepted.
 
 ## Model configuration
 
-Ollama is the default. If the verified Azure account supports the model and credits, an optional Maven profile adds the Spring AI 1.0 Azure OpenAI starter:
+Ollama is required for this Azure deployment. The pre-existing optional Azure OpenAI scaffold below is outside Phase 4 and must not be activated. It adds the Spring AI 1.0 Azure OpenAI starter:
 ```bash
 mvn -B -Pazure-ai -DskipTests package
 ```
@@ -145,4 +139,4 @@ Set SPRING_AI_MODEL_CHAT=azure-openai, SPRING_AI_AZURE_OPENAI_ENDPOINT, SPRING_A
 
 Design intent: a restrained technical workbench with an ink-blue navigation rail, warm paper, muted green verification states, amber change marks, an illustrative Maven diff as the hero, and tabular benchmark data. The two views never confuse archived and live results. Mobile collapses the navigation and columns; focus is visible. No generated photos are used because the primary visual is the migration diff.
 
-Frontend: npm ci and npm run build. Backend: mvn -B -pl modernizer-web test. Phase 1 direct Java compilation and four isolated JUnit tests passed. Phase 2 and Phase 3 local verification and their limitations are recorded in PROGRESS.md. The full Maven reactor build and real migration require a network-enabled Maven environment, Docker, and Ollama. No external deployment is claimed by this package.
+Frontend: npm ci and npm run build. Backend: mvn -B -pl modernizer-web test. Phase 1 direct Java compilation and four isolated JUnit tests passed. Phase 2 and Phase 3 local verification and their limitations are recorded in PROGRESS.md. The full Maven reactor build and real migration require a network-enabled Maven environment, Docker, and Ollama. Phase 4 Azure target acceptance and remaining limitations are documented in AZURE_DEPLOYMENT.md and PROGRESS.md.

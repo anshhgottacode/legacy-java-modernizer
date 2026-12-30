@@ -85,6 +85,13 @@ class CompilerErrorLogParserTest {
     }
 
     @Test
+    void normalizesWindowsRootWithBackslashesOnAnyHost() {
+        String mavenLog = "[ERROR] C:/work/demo-app/src/main/java/App.java:[1] cannot find symbol";
+        List<CompilerError> errors = parser.parse(mavenLog, Path.of("C:\\work\\demo-app"));
+        assertEquals("src/main/java/App.java", errors.getFirst().filePath());
+    }
+
+    @Test
     void distinguishesTestFailureAfterCleanCompilationFromCompileFailure() {
         String surefireFailureLog = """
                 [INFO] --- surefire:3.5.2:test (default-test) @ legacy-employee-crud ---

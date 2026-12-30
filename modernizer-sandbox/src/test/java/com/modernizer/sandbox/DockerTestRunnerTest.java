@@ -35,7 +35,7 @@ class DockerTestRunnerTest {
                 new CompilerErrorLogParser(),
                 new SurefireReportParser()
         )) {
-            HostConfig hostConfig = runner.buildHostConfig(repoDir);
+            HostConfig hostConfig = runner.buildHostConfig(repoDir, null);
             List<Bind> binds = Arrays.asList(hostConfig.getBinds());
 
             assertEquals(2, binds.size());
@@ -46,17 +46,40 @@ class DockerTestRunnerTest {
                     b.getVolume().getPath().equals(DockerTestRunner.CONTAINER_M2_REPO)
                             && b.getAccessMode() == AccessMode.rw));
 
-            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir));
+            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir, null));
 
             Files.writeString(repoDir.resolve("mvnw"), "#!/bin/sh\n");
             assertEquals(
                     List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B -Dspring-javaformat.skip=true"),
-                    runner.buildMavenCommand(repoDir)
+                    runner.buildMavenCommand(repoDir, null)
             );
 
             // Windows CRLF mvnw breaks Linux shebang execution; fall back to container mvn without mutating repo
             Files.writeString(repoDir.resolve("mvnw"), "#!/bin/sh\r\n");
-            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir));
+            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true"), runner.buildMavenCommand(repoDir, null));
+        }
+    }
+
+    @Test
+    void mapsLinuxServiceIdentityAndUsesWritableNonRootCache(@TempDir Path tempDir) throws IOException {
+        Path repo = Files.createDirectory(tempDir.resolve("repo"));
+        Path cache = Files.createDirectory(tempDir.resolve("cache"));
+        if (System.getProperty("os.name", "").equalsIgnoreCase("Linux")) {
+            int uid = (Integer) Files.getAttribute(repo, "unix:uid");
+            int gid = (Integer) Files.getAttribute(repo, "unix:gid");
+            assertEquals(uid == 0 ? null : uid + ":" + gid, DockerTestRunner.linuxWorkspaceUser(repo));
+        }
+        try (DockerTestRunner runner = new DockerTestRunner(DockerImageManager.createDefault(), cache,
+                Duration.ofMinutes(5), new CompilerErrorLogParser(), new SurefireReportParser())) {
+            List<Bind> binds = Arrays.asList(runner.buildHostConfig(repo, "1234:1234").getBinds());
+            assertTrue(binds.stream().anyMatch(b -> b.getVolume().getPath().equals("/maven-cache")));
+            assertFalse(binds.stream().anyMatch(b -> b.getVolume().getPath().startsWith("/root/")));
+            assertEquals(List.of("mvn", "test", "-B", "-Dspring-javaformat.skip=true",
+                    "-Dmaven.repo.local=/maven-cache"), runner.buildMavenCommand(repo, "1234:1234"));
+            Files.writeString(repo.resolve("mvnw"), "#!/bin/sh\n");
+            assertEquals(List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B -Dspring-javaformat.skip=true -Dmaven.repo.local=/maven-cache"),
+                    runner.buildMavenCommand(repo, "1234:1234"));
+            assertTrue(DockerTestRunner.NON_ROOT_ENV.contains("JAVA_TOOL_OPTIONS=-Duser.home=/tmp"));
         }
     }
 
@@ -151,7 +174,12 @@ class DockerTestRunnerTest {
             assertEquals(0, result.failedTests());
             assertTrue(result.compilerErrors().isEmpty());
             assertTrue(result.testFailures().isEmpty());
-            assertTrue(Files.isDirectory(isolatedRepo.resolve("target/surefire-reports")));
+            Path reports = isolatedRepo.resolve("target/surefire-reports");
+            assertTrue(Files.isDirectory(reports));
+            if (DockerTestRunner.linuxWorkspaceUser(isolatedRepo) != null) {
+                assertEquals(Files.getAttribute(isolatedRepo, "unix:uid"), Files.getAttribute(reports, "unix:uid"));
+                assertTrue(Files.isWritable(reports));
+            }
         }
     }
 

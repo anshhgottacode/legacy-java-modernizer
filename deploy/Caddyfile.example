@@ -1,9 +1,17 @@
-# Replace the hostname with a real DNS name pointing at the VM.
-# Use the Azure public IP DNS label if available, avoiding a paid domain.
+# Use a real Azure public IP DNS name. Open 80 and 443 only after private acceptance.
 YOUR-RUNNER-HOST {
     encode gzip
     @api path /api/*
     handle @api {
+        request_body {
+            max_size 16KB
+        }
+        header {
+            Cache-Control "no-store"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+            Strict-Transport-Security "max-age=31536000"
+        }
         reverse_proxy 127.0.0.1:8080
     }
     handle {

@@ -5,7 +5,7 @@
 - **Live Demo Pull Request (`spring-petclinic` `2.7.3` → `3.4.x` / Java `21`):** [anshhgottacode/petclinic-modernizer-demo#1](https://github.com/anshhgottacode/petclinic-modernizer-demo/pull/1) (`41/41 → 41/41`, `0` retries, `4,292` Ollama tokens, `$0.00`)
 - **Sample HTML Migration Report:** [`docs/reports/spring-petclinic-hybrid-report.html`](docs/reports/spring-petclinic-hybrid-report.html)
 - **Full 4×3 Ablation Results:** [`docs/BENCHMARK_RESULTS.md`](docs/BENCHMARK_RESULTS.md)
-- **Architecture Decision Records (`ADR-001`–`ADR-020`):** [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md)
+- **Architecture Decision Records (`ADR-001`–`ADR-024`):** [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md)
 - **2-Minute Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 
 ---
@@ -144,4 +144,6 @@ Built in 8 weeks by a 2-partner team with cross-PR reviews, shared `modernizer-c
 
 The public frontend and authenticated, on-demand migration runner are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The original CLI remains supported. Archived results are available without the runner; live jobs invoke the real CLI.
 
-Phase 3 adds opt-in public GitHub repository migration for a pinned commit of a compatible Maven Java 8 / Spring Boot 2.x project, using a restricted offline Docker worker (OpenRewrite-only). Job-scoped downloads include migrated source, a change manifest and migration report. Bundled benchmarks retain all existing modes and archives. External hybrid/LLM-only, arbitrary repository compatibility and production-grade isolation are not claimed. Local PetClinic acceptance passed; Azure deployment is pending. See [deployment scope and verification](docs/DEPLOYMENT.md#phase-3--pinned-external-repositories-local-acceptance-passed).
+Phase 3 adds opt-in public GitHub repository migration for a pinned commit of a compatible Maven Java 8 / Spring Boot 2.x project, using a restricted offline Docker worker (OpenRewrite-only). Job-scoped downloads include migrated source, a change manifest and migration report. Bundled benchmarks retain all existing modes and archives. External hybrid/LLM-only, arbitrary repository compatibility and production-grade isolation are not claimed. Local PetClinic acceptance passed. Phase 4 adds owner-operated Azure provisioning, HTTPS, cost controls and target acceptance scripts. Azure remote API acceptance passed for bundled Hybrid and pinned external OpenRewrite-only PetClinic, with authenticated reports and 19 verified change hashes. Public [GitHub Pages workbench](https://anshhgottacode.github.io/legacy-java-modernizer/) is configured with the Azure runner; browser connection and closed admission verified. The owner confirmed VM deallocation after acceptance; the public archive was independently checked afterward (all 12 benchmark runs visible). Live migration execution is owner-controlled; browser live-job and download clicks were not independently repeated after remote API acceptance. See [deployment scope and verification](docs/DEPLOYMENT.md#phase-3--pinned-external-repositories-local-acceptance-passed).
+
+See [Azure cost-controlled deployment](docs/AZURE_DEPLOYMENT.md) for the approved student-credit configuration, private verification, HTTPS, budget alerts and VM deallocation.

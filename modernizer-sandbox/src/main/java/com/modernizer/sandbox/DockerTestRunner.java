@@ -2,6 +2,7 @@ package com.modernizer.sandbox;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
+import com.github.dockerjava.api.command.CreateContainerCmd;
 import com.github.dockerjava.api.command.CreateContainerResponse;
 import com.github.dockerjava.api.command.WaitContainerResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
@@ -33,6 +34,9 @@ public final class DockerTestRunner implements TestRunner, AutoCloseable {
 
     static final String CONTAINER_WORKSPACE = "/workspace";
     static final String CONTAINER_M2_REPO = "/root/.m2/repository";
+    static final String NON_ROOT_M2_REPO = "/maven-cache";
+    static final List<String> NON_ROOT_ENV = List.of("HOME=/tmp", "MAVEN_CONFIG=/tmp/.m2",
+            "JAVA_TOOL_OPTIONS=-Duser.home=/tmp");
     static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(10);
     private static final String SKIP_JAVAFORMAT_FLAG = "-Dspring-javaformat.skip=true";
     private static final long LOG_FLUSH_TIMEOUT_SECONDS = 10;
@@ -92,19 +96,23 @@ public final class DockerTestRunner implements TestRunner, AutoCloseable {
         imageManager.ensureImage(imageTag);
         surefireReportParser.clearPreviousReports(normalizedRepo);
 
-        HostConfig hostConfig = buildHostConfig(normalizedRepo);
-        List<String> command = buildMavenCommand(normalizedRepo);
+        String user = linuxWorkspaceUser(normalizedRepo);
+        HostConfig hostConfig = buildHostConfig(normalizedRepo, user);
+        List<String> command = buildMavenCommand(normalizedRepo, user);
 
         long startNanos = System.nanoTime();
         String containerId = null;
         DockerClient dockerClient = imageManager.dockerClient();
 
         try {
-            CreateContainerResponse created = dockerClient.createContainerCmd(imageTag)
+            CreateContainerCmd create = dockerClient.createContainerCmd(imageTag)
                     .withWorkingDir(CONTAINER_WORKSPACE)
                     .withCmd(command)
-                    .withHostConfig(hostConfig)
-                    .exec();
+                    .withHostConfig(hostConfig);
+            if (user != null) {
+                create.withUser(user).withEnv(NON_ROOT_ENV);
+            }
+            CreateContainerResponse created = create.exec();
             containerId = created.getId();
 
             dockerClient.startContainerCmd(containerId).exec();
@@ -129,22 +137,38 @@ public final class DockerTestRunner implements TestRunner, AutoCloseable {
         }
     }
 
-    HostConfig buildHostConfig(Path normalizedRepo) {
+    // Linux bind mounts preserve numeric ownership. Never let root-owned test outputs/cache
+    // prevent the host service account from running OpenRewrite or cleaning its workspace.
+    static String linuxWorkspaceUser(Path workspace) {
+        if (!System.getProperty("os.name", "").equalsIgnoreCase("Linux")) return null;
+        try {
+            int uid = (Integer) Files.getAttribute(workspace, "unix:uid");
+            int gid = (Integer) Files.getAttribute(workspace, "unix:gid");
+            return uid == 0 ? null : uid + ":" + gid;
+        } catch (IOException ex) {
+            throw new IllegalStateException("Cannot determine Linux workspace owner", ex);
+        }
+    }
+
+    HostConfig buildHostConfig(Path normalizedRepo, String user) {
         List<Bind> binds = new ArrayList<>();
         binds.add(new Bind(normalizedRepo.toString(), new Volume(CONTAINER_WORKSPACE), AccessMode.rw));
         if (Files.isDirectory(mavenLocalRepo)) {
             binds.add(new Bind(mavenLocalRepo.toAbsolutePath().normalize().toString(),
-                    new Volume(CONTAINER_M2_REPO), AccessMode.rw));
+                    new Volume(user == null ? CONTAINER_M2_REPO : NON_ROOT_M2_REPO), AccessMode.rw));
         }
         return HostConfig.newHostConfig().withBinds(binds);
     }
 
-    List<String> buildMavenCommand(Path normalizedRepo) {
+    List<String> buildMavenCommand(Path normalizedRepo, String user) {
+        String cacheFlag = user != null && Files.isDirectory(mavenLocalRepo)
+                ? " -Dmaven.repo.local=" + NON_ROOT_M2_REPO : "";
         Path mvnw = normalizedRepo.resolve("mvnw");
         if (Files.isRegularFile(mvnw) && !containsCarriageReturn(mvnw)) {
-            return List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B " + SKIP_JAVAFORMAT_FLAG);
+            return List.of("sh", "-c", "chmod +x mvnw && ./mvnw test -B " + SKIP_JAVAFORMAT_FLAG + cacheFlag);
         }
-        return List.of("mvn", "test", "-B", SKIP_JAVAFORMAT_FLAG);
+        return cacheFlag.isEmpty() ? List.of("mvn", "test", "-B", SKIP_JAVAFORMAT_FLAG)
+                : List.of("mvn", "test", "-B", SKIP_JAVAFORMAT_FLAG, cacheFlag.strip());
     }
 
     private static boolean containsCarriageReturn(Path file) {

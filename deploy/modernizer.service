@@ -2,7 +2,7 @@
 Description=Legacy Java Modernizer demo runner
 After=network-online.target docker.service ollama.service
 Wants=network-online.target
-Requires=docker.service
+Requires=docker.service ollama.service
 
 [Service]
 Type=simple
@@ -17,6 +17,10 @@ RestartSec=5
 TimeoutStopSec=30
 KillMode=control-group
 UMask=0027
+NoNewPrivileges=true
+ProtectSystem=full
+Environment=HOME=/var/lib/modernizer
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=multi-user.target
