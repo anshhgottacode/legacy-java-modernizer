@@ -1,0 +1,12 @@
+# Replace the hostname with a real DNS name pointing at the VM.
+# Use the Azure public IP DNS label if available, avoiding a paid domain.
+YOUR-RUNNER-HOST {
+    encode gzip
+    @api path /api/*
+    handle @api {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        respond "Modernizer live runner" 200
+    }
+}

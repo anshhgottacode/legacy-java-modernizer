@@ -139,3 +139,7 @@ Built in 8 weeks by a 2-partner team with cross-PR reviews, shared `modernizer-c
 - **Partner A:** `modernizer-scanner`, `modernizer-sandbox`, `OpenRewriteRunner` (`modernizer-refactor`), `benchmark-repos`, metrics & Thymeleaf HTML report (`modernizer-cli`)
 - **Partner B:** `modernizer-agents`, `AiRefactorAgent` (`modernizer-refactor`), `modernizer-git`, Picocli CLI & `GitHubPrService` (`modernizer-cli`)
 - **Docs:** [`PROGRESS.md`](docs/PROGRESS.md) · [`ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) · [`BENCHMARK_RESULTS.md`](docs/BENCHMARK_RESULTS.md) · [`WEEK1_BREAKING_ERRORS.md`](docs/WEEK1_BREAKING_ERRORS.md) · [`DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
+
+## Web workbench and deployment
+
+The public frontend and authenticated, on-demand benchmark runner are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The original CLI remains supported. Archived results are available without the runner; live jobs invoke the real CLI.

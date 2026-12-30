@@ -38,3 +38,10 @@ Desktop.ini
 .env
 .env.*
 *.local.properties
+
+# Deployment workspace
+frontend/node_modules/
+frontend/dist/
+web-jobs/
+deploy/.env
+*.local.env

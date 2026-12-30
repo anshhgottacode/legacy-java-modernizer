@@ -121,3 +121,9 @@
 - **Context:** In Week 8 ablation benchmarking (`legacy-security-portal`, Mode 3 attempt 1), `qwen2.5-coder:7b` returned blank `updatedFullFileContent` twice in a row on `MethodSecurityConfig.java`. `AiRefactorAgent` threw `IllegalStateException`, aborting the CLI run before `UpgradeExecutionService` could emit `NEEDS_HUMAN_REVIEW` or write `migration-report.html`.
 - **Decision:** Catch strictly `IllegalStateException | IllegalArgumentException` around `aiRefactorAgent.repairFile(...)` inside `AiRepairPipelineStep` (logging a warning and skipping the bad file rather than catching broad `RuntimeException`), and guard `gitWorkspaceService.commitPhase(...)` behind `appliedAny`.
 - **Consequence:** Repeated blank/malformed model patches no longer crash runs or drop HTML reports — the orchestrator continues remaining files or escalates cleanly to `NEEDS_HUMAN_REVIEW` with an unchanged baseline SHA — while true infrastructure failures (e.g., unreachable Ollama `RestClientException`) still fail loudly.
+
+## ADR-021: Independent static frontend and isolated CLI job runner
+- **Context:** A long-running non-web CLI needs a responsive showcase and optional real execution without idle VM compute costs.
+- **Decision:** Host the static archive independently, wrap the unchanged CLI lifecycle in a separate Spring Boot API with one bounded job at a time, use authenticated REST polling, and restrict live execution to bundled repositories.
+- **Consequence:** Job logs and reports cannot be publicly retrieved without the demo key, archive mode works offline from the runner, and hosting can be deallocated. A dedicated VM is still required for trusted Maven and Docker execution.
+- **Validation:** Frontend production build, browser checks, direct API compilation and all four isolated JUnit tests passed; Maven reactor and live Docker/Ollama acceptance remain pending. Optional cloud provider configuration is not yet runtime-verified.
