@@ -9,6 +9,22 @@
 
 ---
 
+## Deployment Phase 2 — Owner/co-admin authorization (implementation checkpoint; local acceptance passed)
+
+- Local Maven tests: 10/10 passed.
+- Frontend production build: successful.
+- Owner and co-admin authorization verified.
+- Single-use keys, quotas, delegation revocation
+  and execution disable verified.
+- Live PetClinic hybrid migration: COMPLETED.
+- Benchmark tests preserved: 41/41.
+- Ollama retained with zero paid LLM API usage.
+- CORS runtime preflight: HTTP 200.
+- Reviewer approved with MEDIUM risk and 16 scope warnings.
+- Azure provisioning remains pending.
+
+---
+
 ## Week 8 Status (`Complete` — Partner A merged #13 `c2238f4`; Partner B merged #14 `705a1ef`)
 
 ### Completed & Verified (Partner B — `feat/partner-b-week8`)
