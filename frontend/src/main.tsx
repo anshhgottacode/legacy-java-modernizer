@@ -1,0 +1,110 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {modes,repos,results,stages, type Mode} from './data';
+import './style.css';
+
+type View='Overview'|'Workbench'|'Benchmarks'|'Architecture';
+type Job={id:string;repository:string;mode:Mode;status:string;stage:string;startedAt:string;finishedAt:string|null;logs:string[];reportAvailable:boolean};
+const base=import.meta.env.BASE_URL;
+const source='https://github.com/anshhgottacode/legacy-java-modernizer';
+const demoPR='https://github.com/anshhgottacode/petclinic-modernizer-demo/pull/1';
+const fmt=(x:number|null)=>x===null?'—':x.toLocaleString('en-US');
+const statusText=(s:string)=>s.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase());
+function Icon({name}:{name:'arrow'|'github'|'play'|'check'|'terminal'|'download'|'branch'|'menu'}) {
+ const paths={arrow:'M5 12h14m-6-6 6 6-6 6',github:'M9 19c-4 1-4-2-6-2m12 4v-3c0-1-.3-2-1-2 4-.5 6-2 6-6 0-2-1-3-2-4 .2-1 .2-3 0-4-2 0-3 1-4 1a13 13 0 0 0-6 0C7 5 6 4 4 4c0 1 0 3 1 4-1 1-2 2-2 4 0 4 2 5.5 6 6-1 .5-1 1.5-1 3',play:'m8 5 12 7-12 7z',check:'m5 12 4 4L19 6',terminal:'m5 7 5 5-5 5m8 0h6',download:'M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4',branch:'M6 3v12a3 3 0 0 0 3 3h7m0-12v6a3 3 0 0 1-3 3H6',menu:'M4 6h16M4 12h16M4 18h16'};
+ return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>
+}
+function Status({status}:{status:string}){return <span className={'status '+(status==='COMPLETED'?'success':status==='RUNNING'||status==='QUEUED'?'running':'warning')}><i/>{statusText(status)}</span>}
+function App(){
+ const [view,setView]=useState<View>('Overview');
+ const [repo,setRepo]=useState('spring-petclinic');
+ const [mode,setMode]=useState<Mode>('hybrid');
+ const [filter,setFilter]=useState('all');
+ const [runMode,setRunMode]=useState<'archive'|'live'>('archive');
+ const [stage,setStage]=useState(0);
+ const [playing,setPlaying]=useState(false);
+ const [job,setJob]=useState<Job|null>(null);
+ const [api,setApi]=useState(import.meta.env.VITE_API_URL || (import.meta.env.DEV?'/api':''));
+ const [key,setKey]=useState('');
+ const [connected,setConnected]=useState(false);
+ const [checking,setChecking]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [retries,setRetries]=useState(3);
+ const selected=results.find(r=>r.repo===repo&&r.mode===mode)!;
+ const walkthroughEnd=selected.status==='COMPLETED'?stages.length:selected.status==='TIMEOUT'?4:5;
+ const selectedRepo=repos.find(x=>x.id===repo)!;
+ const active=job && ['QUEUED','RUNNING'].includes(job.status);
+ const endpoint=api.trim().replace(/\/$/,'');
+ const nav=(v:View)=>{setView(v);window.scrollTo({top:0,behavior:'instant'});};
+ const activeStage=job?stages.findIndex(s=>s.id===job.stage):-1;
+ const logs=job?.logs||[];
+ const rows=useMemo(()=>results.filter(r=>filter==='all'||r.repo===filter),[filter]);
+ useEffect(()=>{if(!playing)return;const t=window.setInterval(()=>setStage(s=>{
+  if(s>=walkthroughEnd){setPlaying(false);return s;}return s+1;
+ }),850);return()=>window.clearInterval(t);},[playing,walkthroughEnd]);
+ useEffect(()=>{setPlaying(false);setStage(0);},[repo,mode,runMode]);
+ useEffect(()=>{setConnected(false);},[api]);
+ useEffect(()=>{if(!job||!active||!endpoint||!key)return;const t=window.setInterval(async()=>{
+  try{const response=await fetch(endpoint+'/jobs/'+job.id,{headers:{Authorization:'Bearer '+key},cache:'no-store'});if(!response.ok)throw Error('Live runner connection interrupted.');setJob(await response.json());setError('');}
+  catch(e){setError(e instanceof Error?e.message:'Connection interrupted.');}
+ },1800);return()=>window.clearInterval(t);},[job?.id,active,endpoint,key]);
+ async function check(){setChecking(true);setError('');try{
+  if(!endpoint)throw Error('Enter the live runner API address first.');
+  if(endpoint!=='/api'&&!endpoint.startsWith('https://')&&!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/api$/.test(endpoint))throw Error('Use an HTTPS API address.');
+  const response=await fetch(endpoint+'/health',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!response.ok||!(await response.json()).ready)throw Error('Runner is online but not configured. Check its CLI and access key.');
+  setConnected(true);
+ }catch(e){setConnected(false);setError(e instanceof Error?e.message:'Runner unavailable.');}finally{setChecking(false);}}
+ async function start(){setBusy(true);setError('');try{
+  const response=await fetch(endpoint+'/jobs',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({repository:repo,mode,maxRetries:retries})});
+  if(!response.ok){let message='Unable to start migration ('+response.status+').';try{message=(await response.json()).message||message;}catch{}throw Error(message);}
+  setJob(await response.json());
+ }catch(e){setError(e instanceof Error?e.message:'Unable to start migration.');}finally{setBusy(false);}}
+ async function download(){if(!job)return;try{
+  const r=await fetch(endpoint+'/jobs/'+job.id+'/report',{headers:{Authorization:'Bearer '+key}});if(!r.ok)throw Error('Report is not available.');
+  const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='migration-report.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(e){setError(e instanceof Error?e.message:'Download failed.');}}
+ const archiveStatus=stage>=walkthroughEnd?selected.status:'ARCHIVED';
+ const effectiveStatus=runMode==='live'?job?.status||'READY':archiveStatus;
+ return <div className="shell">
+  <aside className="sidebar">
+   <button className="brand" onClick={()=>nav('Overview')}><img src={base+'mark.svg'} alt=""/><span>modernizer<span className="brand-dot">.</span><small>JAVA MIGRATION</small></span></button>
+   <nav aria-label="Main navigation">{(['Overview','Workbench','Benchmarks','Architecture'] as View[]).map(v=><button key={v} className={view===v?'nav active':'nav'} onClick={()=>nav(v)}>{v}<span className="nav-indicator"/></button>)}</nav>
+   <div className="sidebar-foot"><div className="system-label"><span className="dot"/>Archive available</div><span>Java 8 → Java 21</span><a href={source} target="_blank" rel="noreferrer"><Icon name="github"/> Source repository <Icon name="arrow"/></a></div>
+  </aside>
+  <main>
+   <header className="topbar"><span>Migration engineering <span className="breadcrumb">/ {view}</span></span><span className="top-right"><button className="text-button" onClick={()=>nav('Workbench')}>Open workbench <Icon name="arrow"/></button></span></header>
+   {view==='Overview'&&<>
+    <section className="hero">
+     <div className="hero-copy"><div className="techline"><span className="hex"/>JAVA 8 <span className="line"/> JAVA 21</div><h1>Old code.<br/>New life<span>.</span></h1><p>Modernize legacy Java applications with a verifiable pipeline: deterministic refactoring, agent-guided repair and isolated test execution.</p><div className="actions"><button className="primary" onClick={()=>nav('Workbench')}>Open workbench <Icon name="arrow"/></button><button className="secondary" onClick={()=>nav('Benchmarks')}>Explore benchmark results</button></div></div>
+     <div className="migration-visual" aria-label="Illustrative migration from Java 8 and Spring Boot 2.7 to Java 21 and Spring Boot 3.4">
+      <div className="visual-top"><span><Icon name="branch"/> migration / pom.xml</span><span>ILLUSTRATIVE DIFF</span></div>
+      <div className="code-caption">BEFORE <span>Legacy stack</span></div>
+      <div className="diff old"><span>08</span><code>− &lt;java.version&gt;1.8&lt;/java.version&gt;</code><span>09</span><code>− &lt;version&gt;2.7.3&lt;/version&gt;</code></div>
+      <div className="transition"><span>OpenRewrite</span><b>↓</b><span>Repair & verify</span></div>
+      <div className="code-caption">AFTER <span>Target stack</span></div>
+      <div className="diff new"><span>08</span><code>+ &lt;java.version&gt;21&lt;/java.version&gt;</code><span>09</span><code>+ &lt;version&gt;3.4.x&lt;/version&gt;</code></div>
+      <div className="visual-footer"><span><i/> PetClinic · archived hybrid run</span><strong>41 / 41 tests</strong></div>
+     </div>
+    </section>
+    <section className="metrics-strip" aria-label="Archived PetClinic benchmark metrics"><div><strong>41<span>/41</span></strong><p>Tests preserved</p></div><div><strong>42<span>%</span></strong><p>Shorter Maven build</p></div><div><strong>4,292</strong><p>Tokens used</p></div><div><strong>0</strong><p>Repair retries</p></div></section>
+    <section className="section"><div className="section-heading"><div><h2>One migration, seven stages.</h2><p>Trace the existing engine from source scan to a reviewed report.</p></div><button className="text-button" onClick={()=>nav('Architecture')}>How it works <Icon name="arrow"/></button></div><div className="pipeline-overview">{stages.map((s,i)=><button key={s.id} onClick={()=>nav('Architecture')}><span className="step-num">{String(i+1).padStart(2,'0')}</span><strong>{s.name}</strong></button>)}</div></section>
+    <section className="evidence section"><div><div className="eyebrow">VERIFIED CASE STUDY</div><h2>Spring PetClinic</h2><p>Java 8 / Spring Boot 2.7.3 to Java 21 / Spring Boot 3.4.x. Real GitHub pull request, original migration report and all 12 benchmark runs available.</p></div><div className="evidence-links"><a href={base+'reports/petclinic-hybrid.html'} target="_blank" rel="noreferrer">View archived report <Icon name="arrow"/></a><a href={demoPR} target="_blank" rel="noreferrer">View actual pull request <Icon name="arrow"/></a></div></section>
+   </>}
+   {view==='Workbench'&&<section className="section workspace"><div className="page-title"><h1>Migration workbench<span>.</span></h1><p>Explore an archived run or connect to the private live runner.</p></div>
+    <div className="switch" role="group" aria-label="Run mode"><button className={runMode==='archive'?'selected':''} onClick={()=>setRunMode('archive')}>Archived walkthrough</button><button className={runMode==='live'?'selected':''} onClick={()=>setRunMode('live')}>Live execution</button></div>
+    <div className="workspace-grid"><div className="panel setup"><h2>Configure migration</h2><label htmlFor="repo">Repository</label><select id="repo" disabled={!!active} value={repo} onChange={e=>setRepo(e.target.value)}>{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select><p className="subtle">{selectedRepo.description}</p><label>Strategy</label><div role="radiogroup" aria-label="Strategy" className="strategy">{modes.map(m=><label key={m.id} className={mode===m.id?'chosen':''}><input type="radio" name="strategy" value={m.id} checked={mode===m.id} disabled={!!active} onChange={()=>setMode(m.id)}/><span><strong>{m.name}</strong><small>{m.description}</small></span></label>)}</div>
+    {runMode==='archive'?<><div className="notice">Historical results, not a new migration. The walkthrough shows the conceptual route, not a stage-by-stage execution record.</div><button className="primary full" onClick={()=>{setStage(0);setPlaying(true)}} disabled={playing}><Icon name="play"/>{playing?'Walking through…':'Play walkthrough'}</button><button className="secondary full" onClick={()=>{setPlaying(false);setStage(walkthroughEnd)}}>Show recorded outcome</button></>:<>
+     <label htmlFor="endpoint">Runner API URL</label><input id="endpoint" placeholder="https://runner.example/api" value={api} disabled={!!active} onChange={e=>setApi(e.target.value)}/><label htmlFor="key">Demo access key</label><input id="key" type="password" value={key} disabled={!!active} autoComplete="off" onChange={e=>setKey(e.target.value)} placeholder="Access key from administrator"/><label htmlFor="retries">Maximum repair attempts</label><select id="retries" value={retries} disabled={!!active} onChange={e=>setRetries(Number(e.target.value))}>{[0,1,2,3].map(n=><option key={n}>{n}</option>)}</select><button className="secondary full" onClick={check} disabled={checking||!!active}>{checking?'Connecting…':connected?'Runner connected':'Check runner connection'}</button><button className="primary full" disabled={!connected||!key||busy||!!active} onClick={start}><Icon name="play"/>{active?'Migration running':busy?'Starting…':'Start live migration'}</button><p className="subtle">Runs one trusted benchmark at a time; never pushes changes to GitHub.</p></>}
+    </div><div className="panel monitor"><div className="monitor-head"><div><h2>{runMode==='archive'?'Archived pipeline':'Live pipeline'}</h2><p>{runMode==='live'&&job?repos.find(r=>r.id===job.repository)?.name:selectedRepo.name}</p></div><Status status={effectiveStatus}/></div>
+     <div className="stage-list">{stages.map((s,i)=>{const pointer=runMode==='archive'?stage:activeStage;const done=runMode==='archive'?i<pointer&&selected.status==='COMPLETED':!!job&&(i<pointer||job.status==='COMPLETED');return <div key={s.id} className={'stage '+(done?'done':i===pointer?'current':'')}><span className="step-circle">{done?<Icon name="check"/>:String(i+1).padStart(2,'0')}</span><div><strong>{s.name}</strong><p>{s.detail}</p></div></div>})}</div>
+     {runMode==='archive'?<div className="outcome"><div className="monitor-head"><h3>Recorded outcome</h3><Status status={selected.status}/></div><div className="outcome-metrics"><div><small>Tests</small><strong>{selected.tests}</strong></div><div><small>Wall time</small><strong>{selected.time}</strong></div><div><small>AI tokens</small><strong>{fmt(selected.tokens)}</strong></div></div><p>{selected.note}</p>{repo==='spring-petclinic'&&mode==='hybrid'&&<a className="text-button" href={base+'reports/petclinic-hybrid.html'} target="_blank" rel="noreferrer"><Icon name="download"/> Original report</a>}</div>:<div className="outcome"><div className="monitor-head"><h3><Icon name="terminal"/> Runner output</h3>{job?.reportAvailable&&<button className="text-button" onClick={download}><Icon name="download"/> Report</button>}</div><pre className="terminal" aria-live="polite">{logs.length?logs.join('\n'):'Waiting for a live migration. Connect the runner to begin.'}</pre></div>}
+    {error&&runMode==='live'&&<div role="alert" className="error">{error}</div>}</div></div></section>}
+   {view==='Benchmarks'&&<section className="section"><div className="page-title"><h1>Evidence, not promises<span>.</span></h1><p>12 archived runs across four repositories and three migration strategies. Failures are shown alongside successes.</p></div><div className="bench-summary"><div><strong>4</strong><span>Legacy repositories</span></div><div><strong>3</strong><span>Migration strategies</span></div><div><strong>12</strong><span>Recorded runs</span></div></div><div className="panel benchmark"><div className="monitor-head"><div><h2>Run comparison</h2><p>Original local Ollama benchmark · Java 8 → 21</p></div><select aria-label="Filter repository" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All repositories</option>{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></div><div className="table-scroll"><table><thead><tr><th>Repository</th><th>Mode</th><th>Tests</th><th>Time</th><th>AI tokens</th><th>Outcome</th></tr></thead><tbody>{rows.map(r=><tr key={r.repo+r.mode}><td>{repos.find(x=>x.id===r.repo)?.name}</td><td><button className="table-link" onClick={()=>{setRepo(r.repo);setMode(r.mode);setRunMode('archive');nav('Workbench')}}>{modes.find(x=>x.id===r.mode)?.name}</button></td><td>{r.tests}</td><td>{r.time}</td><td>{fmt(r.tokens)}</td><td><Status status={r.status}/></td></tr>)}</tbody></table></div><p className="subtle">Source: Week 8 benchmark results. Counts follow the project metric collector; PetClinic had one pre-existing disabled test. Dashes indicate data not recorded. Historical failures remain visible even where later fixes were made.</p></div><div className="evidence section"><div><h2>Hybrid reduced inference load.</h2><p>On Employee CRUD, token use fell 25% versus AI-only. On JDK 8 APIs, it fell 23%. Neither run achieved a complete migration.</p></div><a className="secondary" href={source+'/blob/main/docs/BENCHMARK_RESULTS.md'} target="_blank" rel="noreferrer">Full experimental notes <Icon name="arrow"/></a></div></section>}
+   {view==='Architecture'&&<section className="section"><div className="page-title"><h1>Built to verify<span>.</span></h1><p>Deterministic transformations first. Bounded agent repair when required. Evidence before approval.</p></div><div className="arch-list">{stages.map((s,i)=><article key={s.id}><span className="arch-number">{String(i+1).padStart(2,'0')}</span><div><h2>{s.name}</h2><p>{s.detail}</p></div><span className="tech-tag">{['JavaParser','Docker · JDK 8','Spring AI · Ollama','OpenRewrite','Docker · JDK 21','AST integrity','Thymeleaf'][i]}</span></article>)}</div><div className="panel deployment"><h2>Deployment boundary</h2><p>The public site is independent of the on-demand live runner. The web API accepts only the bundled benchmark repository IDs and requires a private access key. Each migration invokes the original CLI with its own report and temporary directory.</p><p>Live mode remains unavailable until the backend has been configured and started. No results are simulated as live.</p></div></section>}
+   <footer><span>Legacy Java Modernizer · Java 8 → Java 21</span><a href={source} target="_blank" rel="noreferrer">Source on GitHub <Icon name="arrow"/></a></footer>
+  </main>
+ </div>;
+}
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

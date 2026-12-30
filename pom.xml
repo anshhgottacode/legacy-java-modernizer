@@ -27,6 +27,7 @@
         <module>modernizer-agents</module>
         <module>modernizer-git</module>
         <module>modernizer-cli</module>
+        <module>modernizer-web</module>
     </modules>
 
     <properties>

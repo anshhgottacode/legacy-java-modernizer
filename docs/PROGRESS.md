@@ -306,3 +306,15 @@
 - **Remaining:** Filter OpenRewrite-modified files (or optionally exclude `.github/workflows/*.yml`) so Layer 2 scope warnings stay minimal and PATs don't require `workflow` scope.
 - **Remaining:** Record & upload the 2-minute demo video from `docs/DEMO_SCRIPT.md` and link it at the top of `README.md`.
 - **Remaining:** Complete the 2-hour Partner A ↔ Partner B role-swap mock interview.
+
+## Web Deployment Milestone
+
+- Implemented React frontend and Spring Boot REST API.
+- Full Maven reactor build: 9/9 SUCCESS.
+- All four web module tests passed.
+- Live PetClinic migration: COMPLETED.
+- Java 8 upgraded to Java 21.
+- Spring Boot 2.7.3 upgraded to 3.4.13.
+- Tests preserved: 41/41.
+- Reviewer approved with MEDIUM risk.
+- Azure hosting pending.

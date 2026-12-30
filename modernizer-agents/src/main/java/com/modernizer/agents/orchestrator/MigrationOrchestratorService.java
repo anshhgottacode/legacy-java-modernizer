@@ -113,6 +113,7 @@ public class MigrationOrchestratorService {
         hooks.deterministicRefactor().accept(repoPath, plan);
 
         history.add(OrchestratorState.TEST_LOOP);
+        log.info("Stage TEST_LOOP started");
         List<RepairIterationMetric> repairHistory = new ArrayList<>();
         TestRunResult currentResult = testRunner.runTests(repoPath, TARGET_JAVA_VERSION);
         RepairIterationMetric initialMetric = RepairIterationMetric.from(0, currentResult, false);
@@ -173,6 +174,7 @@ public class MigrationOrchestratorService {
         }
 
         history.add(OrchestratorState.REVIEW);
+        log.info("Stage REVIEW started");
         ReviewDecision decision = hooks.reviewer().review(repoPath, manifest, plan, currentResult);
         if (decision == null || !decision.approved()) {
             history.add(OrchestratorState.NEEDS_HUMAN_REVIEW);
@@ -192,6 +194,7 @@ public class MigrationOrchestratorService {
         }
 
         history.add(OrchestratorState.PR);
+        log.info("Stage PR started");
         String prReference = hooks.prCreator().openPullRequest(repoPath, plan, currentResult, decision);
 
         history.add(OrchestratorState.COMPLETED);

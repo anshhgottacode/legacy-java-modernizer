@@ -109,7 +109,8 @@ public class MetricsCollector {
                 decision == null ? List.of() : decision.humanReviewWarnings(),
                 safeUsage,
                 byAgent,
-                MigrationMetrics.LOCAL_MODEL_COST,
+                ("azure-openai".equals(System.getenv("SPRING_AI_MODEL_CHAT"))
+                        ? "See provider billing" : MigrationMetrics.LOCAL_MODEL_COST),
                 (pullRequestUrl == null || pullRequestUrl.isBlank()) ? null : pullRequestUrl.trim()
         );
     }

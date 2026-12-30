@@ -1,0 +1,22 @@
+[Unit]
+Description=Legacy Java Modernizer demo runner
+After=network-online.target docker.service ollama.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=modernizer
+Group=modernizer
+SupplementaryGroups=docker
+WorkingDirectory=/opt/modernizer
+EnvironmentFile=/etc/modernizer/modernizer.env
+ExecStart=/usr/bin/java -jar /opt/modernizer/modernizer-web/target/modernizer-web-0.1.0-SNAPSHOT.jar
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
