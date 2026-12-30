@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+# Only the trusted image-build stage sets this variable. No job input is used as a flag.
+# External support is Maven-only; Gradle wrapper recipes fetch distributions directly.
+exclusions='gradle/**,**/gradle/**,*.gradle,**/*.gradle,*.gradle.kts,**/*.gradle.kts,gradlew,gradlew.bat,**/gradlew,**/gradlew.bat'
+if [ "${MODERNIZER_SEED:-}" = 1 ]; then
+    exec /opt/maven/bin/mvn -Dmaven.repo.local=/work/m2 -Dspring-javaformat.skip=true "-Drewrite.exclusions=$exclusions" "$@"
+fi
+exec /opt/maven/bin/mvn --offline --settings /opt/modernizer/offline-settings.xml -Drewrite.pomCacheEnabled=false -Dmaven.repo.local=/work/m2 -Dspring-javaformat.skip=true "-Drewrite.exclusions=$exclusions" "$@"

@@ -142,4 +142,6 @@ Built in 8 weeks by a 2-partner team with cross-PR reviews, shared `modernizer-c
 
 ## Web workbench and deployment
 
-The public frontend and authenticated, on-demand benchmark runner are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The original CLI remains supported. Archived results are available without the runner; live jobs invoke the real CLI.
+The public frontend and authenticated, on-demand migration runner are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The original CLI remains supported. Archived results are available without the runner; live jobs invoke the real CLI.
+
+Phase 3 adds opt-in public GitHub repository migration for a pinned commit of a compatible Maven Java 8 / Spring Boot 2.x project, using a restricted offline Docker worker (OpenRewrite-only). Job-scoped downloads include migrated source, a change manifest and migration report. Bundled benchmarks retain all existing modes and archives. External hybrid/LLM-only, arbitrary repository compatibility and production-grade isolation are not claimed. Local PetClinic acceptance passed; Azure deployment is pending. See [deployment scope and verification](docs/DEPLOYMENT.md#phase-3--pinned-external-repositories-local-acceptance-passed).

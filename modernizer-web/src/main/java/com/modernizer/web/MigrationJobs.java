@@ -23,37 +23,104 @@ public class MigrationJobs {
     private static final Logger LOG = Logger.getLogger(MigrationJobs.class.getName());
     private final Path root, directory, jar;
     private final long timeoutMinutes;
+    private final ExternalWorker externalWorker;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean requiresInspection;
+    private volatile boolean externalAvailable;
     private final Map<UUID, Job> jobs = new LinkedHashMap<>();
 
+    public MigrationJobs(String root, String directory, long timeoutMinutes) {
+        this(root,directory,timeoutMinutes,"");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public MigrationJobs(@Value("${modernizer.root}") String root,
                          @Value("${modernizer.jobs}") String directory,
-                         @Value("${modernizer.timeout-minutes}") long timeoutMinutes) {
+                         @Value("${modernizer.timeout-minutes}") long timeoutMinutes,
+                         @Value("${modernizer.external-image:}") String image) {
         this.root = Path.of(root).toAbsolutePath().normalize();
         this.directory = Path.of(directory).toAbsolutePath().normalize();
         this.jar = this.root.resolve("modernizer-cli/target/modernizer-cli-0.1.0-SNAPSHOT.jar");
         this.timeoutMinutes = Math.max(1, Math.min(90, timeoutMinutes));
+        this.externalWorker = new ExternalWorker(image);
+        // Read credentials are in memory; previous external output is inaccessible after restart.
+        // Only delete directories explicitly marked as our external jobs.
+        if (Files.isDirectory(this.directory)) try (var children=Files.list(this.directory)) {
+            for (Path child:children.toList()) {
+                if (child.getFileName().toString().matches("[0-9a-f-]{36}")
+                        && Files.isDirectory(child,LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(child.resolve("external-job.marker"),LinkOption.NOFOLLOW_LINKS))
+                    ExternalArtifacts.deleteTree(child);
+            }
+        } catch (IOException ex) { requiresInspection=true; }
+        if (externalWorker.configured() && !requiresInspection) try {
+            externalWorker.checkReady();
+            externalAvailable=true;
+        } catch (IOException ex) { LOG.warning("External worker readiness check failed; operator restart required."); }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
     }
 
     public boolean ready() {
         return !requiresInspection && Files.isRegularFile(jar) && Files.isDirectory(root.resolve("benchmark-repos"));
     }
 
-    public record Request(String repository, String mode, int maxRetries) {}
+    public boolean externalReady() { return ready() && externalAvailable; }
+
+    public record Request(String repository, String mode, int maxRetries,
+                          String repositoryType, String repositoryUrl, String commitSha) {
+        public Request(String repository, String mode, int maxRetries) {
+            this(repository, mode, maxRetries, "benchmark", null, null);
+        }
+
+        public Request {
+            // Missing type is the existing Phase 2 benchmark request format.
+            if (repositoryType == null) repositoryType = "benchmark";
+            if ("external".equals(repositoryType)) {
+                String url = ExternalRepository.canonicalUrl(repositoryUrl);
+                String sha = ExternalRepository.canonicalSha(commitSha);
+                if (url != null) repositoryUrl = url;
+                if (sha != null) commitSha = sha;
+            }
+        }
+
+        boolean isExternal() { return "external".equals(repositoryType); }
+
+        String auditRepository() {
+            return isExternal() ? repositoryUrl + "@" + commitSha : repository;
+        }
+    }
     public record Snapshot(UUID id, String repository, String mode, String status, String stage,
-                           Instant startedAt, Instant finishedAt, List<String> logs, boolean reportAvailable) {}
+                           Instant startedAt, Instant finishedAt, List<String> logs, boolean reportAvailable,
+                           boolean sourceAvailable, boolean changesAvailable) {
+        public Snapshot(UUID id, String repository, String mode, String status, String stage,
+                        Instant startedAt, Instant finishedAt, List<String> logs, boolean reportAvailable) {
+            this(id,repository,mode,status,stage,startedAt,finishedAt,logs,reportAvailable,false,false);
+        }
+    }
 
     static boolean valid(Request r) {
-        return r != null && r.repository() != null && r.mode() != null
-                && REPOS.contains(r.repository()) && MODES.contains(r.mode())
-                && r.maxRetries() >= 0 && r.maxRetries() <= 3;
+        if (r == null || r.mode() == null || !MODES.contains(r.mode())
+                || r.maxRetries() < 0 || r.maxRetries() > 3) return false;
+        if (r.isExternal()) {
+            return r.repository() == null && ExternalRepository.canonicalUrl(r.repositoryUrl()) != null
+                    && ExternalRepository.canonicalSha(r.commitSha()) != null;
+        }
+        return "benchmark".equals(r.repositoryType()) && r.repository() != null
+                && REPOS.contains(r.repository()) && r.repositoryUrl() == null && r.commitSha() == null;
     }
 
     public synchronized Snapshot start(Request request) throws IOException {
-        if (!valid(request)) throw new IllegalArgumentException("Choose a bundled repository, mode and 0–3 retries.");
+        if (!valid(request)) throw new IllegalArgumentException("Choose a valid repository scope, mode and 0–3 retries.");
+        if (request.isExternal()) {
+            if (!externalReady()) throw new IllegalStateException("External execution is not available.");
+            if (!"openrewrite-only".equals(request.mode()) || request.maxRetries()!=0)
+                throw new IllegalArgumentException("External execution supports OpenRewrite-only with zero AI retries.");
+        }
         if (!ready()) throw new IllegalStateException("CLI not built.");
         if (jobs.values().stream().anyMatch(Job::active)) throw new RejectedExecutionException("A migration is already running.");
+        if (request.isExternal()) try { externalWorker.checkReady(); }
+        catch (InterruptedException ex) { externalAvailable=false; Thread.currentThread().interrupt(); throw new IOException("Worker readiness interrupted",ex); }
+        catch (IOException ex) { externalAvailable=false; throw ex; }
         while (jobs.size() >= MAX_JOBS) {
             Job oldest = jobs.values().iterator().next();
             deleteTree(oldest.path);
@@ -63,9 +130,10 @@ public class MigrationJobs {
         UUID id = UUID.randomUUID();
         Path jobPath = Files.createDirectory(directory.resolve(id.toString()));
         Files.createDirectory(jobPath.resolve("tmp"));
+        if (request.isExternal()) Files.createFile(jobPath.resolve("external-job.marker"));
         Job job = new Job(id, request, jobPath);
         jobs.put(id, job);
-        worker.submit(() -> execute(job));
+        worker.submit(() -> { if (request.isExternal()) executeExternal(job); else execute(job); });
         return job.snapshot();
     }
 
@@ -76,6 +144,37 @@ public class MigrationJobs {
     public synchronized Optional<Path> report(UUID id) {
         Job job = jobs.get(id);
         return job == null || job.active() ? Optional.empty() : Optional.of(job.path.resolve("migration-report.html")).filter(Files::isRegularFile);
+    }
+
+    public synchronized Optional<Path> artifact(UUID id, String name) {
+        Job job = jobs.get(id);
+        if (job == null || !job.request.isExternal() || job.active()
+                || !Set.of(ExternalArtifacts.SOURCE,ExternalArtifacts.CHANGES).contains(name)) return Optional.empty();
+        return Optional.of(job.path.resolve(name)).filter(Files::isRegularFile);
+    }
+
+    private void executeExternal(Job job) {
+        String outcome = "FAILED";
+        try {
+            job.status = "RUNNING";
+            job.append("Acquiring approved repository commit as data; no host migration execution.");
+            int exit = externalWorker.run(job.request,job.id,job.path,Math.min(45,timeoutMinutes),job::append);
+            if (exit==0 && "COMPLETED".equals(job.outcome)) outcome="COMPLETED";
+            else if ("NEEDS_HUMAN_REVIEW".equals(job.outcome)) outcome="NEEDS_HUMAN_REVIEW";
+        } catch (TimeoutException ex) {
+            outcome="TIMED_OUT";
+            job.append("External worker exceeded the time limit.");
+        } catch (ExternalWorker.CleanupFailure ex) {
+            requiresInspection=true;
+            job.append("Worker cleanup could not be verified; runner disabled pending inspection.");
+        } catch (Exception ex) {
+            job.append("External worker failed: "+ex.getClass().getSimpleName());
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+        } finally {
+            job.finishedAt=Instant.now();
+            job.status=outcome;
+            LOG.info(() -> "JOB_FINISHED jobId="+job.id+" status="+job.status);
+        }
     }
 
     private void execute(Job job) {
@@ -141,6 +240,8 @@ public class MigrationJobs {
     public synchronized void stop() {
         for (Job job : jobs.values()) if (job.process != null) terminate(job.process);
         worker.shutdownNow();
+        try { worker.awaitTermination(30,TimeUnit.SECONDS); }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
     }
 
     static final class Job {
@@ -163,8 +264,10 @@ public class MigrationJobs {
             logs.addLast(line.length() > 2000 ? line.substring(0, 2000) + "…" : line);
         }
         synchronized Snapshot snapshot() {
-            return new Snapshot(id, request.repository(), request.mode(), status, stage, startedAt,
-                    finishedAt, List.copyOf(logs), !active() && Files.isRegularFile(path.resolve("migration-report.html")));
+            return new Snapshot(id, request.auditRepository(), request.mode(), status, stage, startedAt,
+                    finishedAt, List.copyOf(logs), !active() && Files.isRegularFile(path.resolve("migration-report.html")),
+                    !active() && Files.isRegularFile(path.resolve(ExternalArtifacts.SOURCE)),
+                    !active() && Files.isRegularFile(path.resolve(ExternalArtifacts.CHANGES)));
         }
     }
 }

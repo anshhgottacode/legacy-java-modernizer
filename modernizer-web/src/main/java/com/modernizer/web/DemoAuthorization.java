@@ -171,7 +171,9 @@ public class DemoAuthorization {
     public synchronized IssuedGrant issue(String key, MigrationJobs.Request request) {
         Role role = admin(key);
         requireEnabled();
-        if (!MigrationJobs.valid(request)) throw denied(HttpStatus.BAD_REQUEST, "Choose a bundled repository, mode and 0–3 retries.");
+        if (!MigrationJobs.valid(request)) throw denied(HttpStatus.BAD_REQUEST, "Choose a valid repository scope, mode and 0–3 retries.");
+        if (request.isExternal() && (!"openrewrite-only".equals(request.mode()) || request.maxRetries()!=0))
+            throw denied(HttpStatus.BAD_REQUEST, "External grants require OpenRewrite-only and zero AI retries.");
         prune();
         Instant now = clock.instant();
         int partnerReserved = (int) grants.values().stream().filter(g -> g.issuer() == Role.CO_ADMIN).count();
@@ -187,7 +189,7 @@ public class DemoAuthorization {
         String token = secret();
         UUID id = UUID.randomUUID();
         grants.put(id, new Grant(id, digest(token), role, expires, request));
-        event(role, "GRANT_ISSUED", id, null, request.repository());
+        event(role, "GRANT_ISSUED", id, null, request.auditRepository());
         return new IssuedGrant(id, token, expires, request);
     }
 
@@ -198,7 +200,7 @@ public class DemoAuthorization {
         if (grant == null) throw denied(HttpStatus.NOT_FOUND, "Grant is unavailable.");
         if (role != Role.OWNER && grant.issuer() != role) throw denied(HttpStatus.FORBIDDEN, "Cannot revoke another administrator's grant.");
         grants.remove(id);
-        event(role, "GRANT_REVOKED", id, null, grant.request().repository());
+        event(role, "GRANT_REVOKED", id, null, grant.request().auditRepository());
     }
 
     /** Hold the same lock across validation, acceptance and consumption; a rejected job does not spend a run. */
@@ -210,7 +212,7 @@ public class DemoAuthorization {
         Grant grant = grants.values().stream().filter(g -> MessageDigest.isEqual(g.digest(), hash)).findFirst()
                 .orElseThrow(() -> denied(HttpStatus.UNAUTHORIZED, "Invalid, expired or used migration key."));
         if (!grant.request().equals(request))
-            throw denied(HttpStatus.FORBIDDEN, "This key authorizes a different repository, mode or retry count.");
+            throw denied(HttpStatus.FORBIDDEN, "This key authorizes a different repository, commit, mode or retry count.");
         if (remaining <= 0 || (grant.issuer() == Role.CO_ADMIN
                 && (!clock.instant().isBefore(delegatedUntil) || delegatedRemaining <= 0)))
             throw denied(HttpStatus.FORBIDDEN, "Execution allowance exhausted or expired.");
@@ -223,7 +225,7 @@ public class DemoAuthorization {
         Instant readExpiry = clock.instant().plus(READ_TTL);
         while (reads.size() >= MigrationJobs.MAX_JOBS) reads.remove(reads.keySet().iterator().next());
         reads.put(job.id(), new ReadAccess(readDigest, readExpiry));
-        event(grant.issuer(), "GRANT_REDEEMED", grant.id(), job.id(), request.repository());
+        event(grant.issuer(), "GRANT_REDEEMED", grant.id(), job.id(), request.auditRepository());
         return new StartedJob(job, readToken, readExpiry);
     }
 

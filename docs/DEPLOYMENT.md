@@ -1,6 +1,6 @@
 # Web deployment and demonstration
 
-This is a static React/TypeScript/Vite site plus a separate Spring Boot API wrapping the original CLI. Archive mode is independent of Azure; live mode is not. The previous migration results are historical measurements, not live claims. The frontend includes the original PetClinic report with its private workspace label removed.
+This is a static React/TypeScript/Vite site plus a separate Spring Boot API wrapping the original CLI. Archive mode requires no live runner; live mode can run locally without Azure. The previous migration results are historical measurements, not live claims. The frontend includes the original PetClinic report with its private workspace label removed.
 
 ## Local smoke test (Windows)
 
@@ -30,7 +30,7 @@ npm run dev
 
 Open http://127.0.0.1:5173. Explore the archived results. Use the private admin client below to open a window and issue a grant. Select Workbench → Live execution; use /api, check the runner connection, choose the exact approved repository, strategy and retry count, and paste the single-use guest key (never an administrator credential). The original CLI runs asynchronously. Job output refreshes every 1.8 seconds via authenticated REST polling (not SSE); the actual report is downloadable after completion if generated. A failed migration is reported honestly. The health check verifies CLI configuration and an open owner window, not Docker or Ollama availability.
 
-The web API accepts only the four vendored benchmark IDs; it does not accept arbitrary URLs, commands, or uploaded code. The CLI is invoked without --open-pr or a GitHub token. Original GitHub PR functionality remains available from the CLI. Run the service only on a dedicated VM or trusted development machine: Maven plugins and Docker are privileged execution surfaces. Never expose Docker or Ollama ports publicly.
+The web API accepts the four vendored benchmark IDs and, when explicitly enabled, a pinned compatible public GitHub repository. It does not accept arbitrary hosts, commands or uploaded code. The CLI is invoked without --open-pr or a GitHub token. Original GitHub PR functionality remains available from the CLI. Run the service only on a dedicated VM or trusted development machine: Maven plugins and Docker are privileged execution surfaces. Never expose Docker or Ollama ports publicly.
 
 ## Phase 2 — Private demonstration authorization
 
@@ -76,7 +76,41 @@ Grant responses contain a grantId, token, expiresAt and approved request. Share 
 - Admin responses and job credentials are not cached. The API keeps digests, outstanding grants and 500 recent audit events in memory; logs record authorization events and job completion IDs without keys. Job/read history is limited to 12 jobs. A restart closes access and loses in-memory history. Rotate/revoke the co-admin credential permanently by removing/replacing it in the service environment and restarting.
 - Never use real administrator credentials in test fixtures; never log headers or raw grant response bodies. Use HTTPS for remote use; HTTP only for loopback.
 - The window and kill switch do **not** start/stop or deallocate Azure. The owner must manage VM power, auto-shutdown and remaining credits independently. No Azure resources are provisioned in this phase.
-- The backend admits only the four bundled benchmarks; arbitrary repository execution is deferred to Phase 3. Docker group membership and host Maven execution are privileged and this does not constitute an untrusted-code sandbox.
+- Phase 2 admitted only the bundled benchmarks. Their original trusted runner remains unchanged; Phase 3 adds a separate restricted execution path for external jobs. Docker group membership remains privileged.
+
+## Phase 3 — Pinned external repositories (local acceptance passed)
+
+External jobs are off by default. A grant binds the public GitHub repository, full 40-character commit SHA, mode and retry count; the existing Phase 2 authorization, quota, delegation, expiry and job read-token rules still apply. The external path supports OpenRewrite-only with zero AI retries (including narrowly scoped deterministic JAXB remediation); bundled benchmarks preserve hybrid, OpenRewrite-only and LLM-only. An external grant is not proof of repository compatibility.
+
+### Security boundary and supported scope
+
+- On the host, acquisition uses anonymous HTTPS to fixed GitHub API/codeload hosts, without redirects or credentials; verifies public identity, commit, tree and every Git blob; rejects partial trees, unsafe paths, symlinks, submodules, LFS/configuration entries and unexpected archive contents. Limits: 50 MiB download, 16 MiB per file, 10,000 files, 200 MiB expanded. No repository Git/Maven/scripts execute on the host.
+- Eligibility is deliberately narrow: conventional single-module Maven Java 8 / Spring Boot 2.x starter-parent projects with Java source and tests. Dependencies and plugins must be available in a finite trusted offline Maven seed. Gradle builds and arbitrary Java repositories are not supported; Gradle files are excluded from rewrite recipes. Missing dependencies fail closed.
+- A local Docker image ID must be configured by the operator; the host checks the local endpoint and created container configuration. Source is streamed in through stdin, with no host bind, Docker socket, admin credentials or runtime network. The worker runs as UID 10001, drops all capabilities, uses no-new-privileges, a read-only root, 2 CPUs, 3 GiB memory (no extra swap), 256 PID limit, bounded /work and /tmp tmpfs, bounded logs/artifacts and the existing job deadline (45 minutes by default). Maven runs offline in the worker; no nested Docker.
+- The host validates/repackages bounded output without extracting worker paths. Job read credentials protect report, source ZIP and file-level SHA-256 changes manifest. Git metadata and build targets are excluded. No external repository is pushed or modified upstream. The report is sanitized; active content is removed and original styling may appear as inert text. Downloads remain untrusted material, and tests/reports from adversarial scripts can be misleading.
+- Job containers and temporary transfers are cleaned up; cleanup failures disable further execution pending operator inspection. Retained artifacts are subject to bounded history and restart cleanup. Never expose Docker or Ollama ports. Docker is not a production-grade hostile-code guarantee; kernel/daemon risk, dependency supply chain and target-environment adversarial testing remain open.
+- External hybrid/LLM-only are not enabled: no worker access to the host Ollama endpoint. A separate restricted model broker and output validation would require its own implementation and verification. Do not enable worker network access to work around this restriction.
+
+### Verified local acceptance and enablement (Windows)
+
+See [worker instructions](../deploy/worker/README.md) and [API acceptance](../deploy/worker/API-ACCEPTANCE.md). Default web suite: 30 passed, 5 opt-in live tests skipped; Docker isolation probes 2/2, acquisition 1/1, isolated worker 1/1, integrated external API 1/1; frontend production build passed. The exact external PetClinic revision was `276880edef4c3d1029865d19d6d28e982b9d4d01`. Migration completed with 41/41 tests preserved, Java 8 to 21, Spring Boot 2.7.3 to 3.4.13, zero compile errors, zero AI calls. Actual browser downloads were verified: 108 source archive entries and 19 modified-file hashes matched. The accepted image was built incrementally from the trusted seed; a fresh consolidated image build has not yet been independently reverified.
+
+After acceptance of your local image, set its immutable ID in the same PowerShell terminal used to launch the API (the example tag is the operator-verified incremental image):
+
+```powershell
+$env:MODERNIZER_EXTERNAL_IMAGE = (docker image inspect --format '{{.Id}}' modernizer-external-worker:phase3-api).Trim()
+.\deploy\start-local.ps1
+```
+
+Confirm external readiness in the workbench. In a separate terminal, open an owner window and issue the pinned grant using the private admin helper:
+
+```powershell
+$sha = "276880edef4c3d1029865d19d6d28e982b9d4d01"
+.\deploy\demo-admin.ps1 -Action Open -Minutes 30 -MaxRuns 1
+.\deploy\demo-admin.ps1 -Action Issue -RepositoryUrl https://github.com/spring-projects/spring-petclinic -CommitSha $sha -Mode openrewrite-only -MaxRetries 0
+```
+
+In Live execution, select custom repository, enter the exact approved URL and SHA, choose OpenRewrite-only and redeem the guest key. Download the report, migrated source and changes before losing the job-scoped read credential. To close admission, use the owner Disable action. Stop the API and remove MODERNIZER_EXTERNAL_IMAGE from its environment before restarting if external execution should be disabled. Never issue grants for an unverified worker image or expose the prototype to arbitrary public submissions. No Azure resources were provisioned and no paid API is required.
 
 ## GitHub Pages (public archive)
 
@@ -93,7 +127,7 @@ Do not upgrade the subscription or remove its spending limit. No resources are p
 2. Restrict inbound SSH to your IP; allow HTTPS (443), plus HTTP (80) for certificate issuance only. Do not allow 8080, 11434 or Docker TCP.
 3. Install Ubuntu OpenJDK 21, Maven 3.9+, Git, Docker Engine and Ollama using their official installation instructions. Start Docker/Ollama, pull qwen2.5-coder:7b and the Java 8/21 Maven images. Install Caddy using its official packages.
 4. Copy or clone the reviewed project into /opt/modernizer. Create a dedicated system user **modernizer** with a home directory and Docker group membership. Ensure it owns /opt/modernizer and /var/lib/modernizer and can write its Maven cache. Build as that user (not root); ensure JAVA_HOME/MAVEN_HOME or PATH targets JDK 21/Maven. Run the web API tests before starting it.
-5. Copy deploy/modernizer.env.example to /etc/modernizer/modernizer.env, chmod 600, generate distinct strong secrets (openssl rand -hex 32 per key) and fill in MODERNIZER_OWNER_TOKEN and optionally MODERNIZER_CO_ADMIN_TOKEN, plus the exact Pages origin (scheme and host only). Keep the keys out of Git and the frontend build. This is a future provisioning step; do not provision before Phase 3 security acceptance.
+5. Copy deploy/modernizer.env.example to /etc/modernizer/modernizer.env, chmod 600, generate distinct strong secrets (openssl rand -hex 32 per key) and fill in MODERNIZER_OWNER_TOKEN and optionally MODERNIZER_CO_ADMIN_TOKEN, plus the exact Pages origin (scheme and host only). Keep the keys out of Git and the frontend build. This is a future provisioning step; do not provision or enable public external execution without separate target-environment review and explicit owner approval.
 6. Copy deploy/modernizer.service to /etc/systemd/system/modernizer.service, then sudo systemctl daemon-reload and sudo systemctl enable --now modernizer. Check journalctl -u modernizer, and curl http://127.0.0.1:8080/api/health. Test Docker/Ollama as that service user.
 7. Create a DNS name pointing to the VM's public IP (use an available Azure public IP DNS label or a hostname you own). Replace YOUR-RUNNER-HOST in deploy/Caddyfile.example with that actual name, install as /etc/caddy/Caddyfile and reload Caddy. Verify https://HOST/api/health before entering https://HOST/api in the website. HTTPS is mandatory for a public Pages site; never bypass certificate checks.
 8. Run one PetClinic live integration test; check tests, report, duration, memory and credit usage. Failures/timeouts need review. At timeout, the API disables further jobs until an operator inspects Docker/Maven processes and restarts it. Inspect/remove only orphaned Modernizer containers and expired job folders; Docker containers may outlive a killed CLI. History is in-memory and lost on service restart; saved reports remain on disk until removed.
@@ -111,4 +145,4 @@ Set SPRING_AI_MODEL_CHAT=azure-openai, SPRING_AI_AZURE_OPENAI_ENDPOINT, SPRING_A
 
 Design intent: a restrained technical workbench with an ink-blue navigation rail, warm paper, muted green verification states, amber change marks, an illustrative Maven diff as the hero, and tabular benchmark data. The two views never confuse archived and live results. Mobile collapses the navigation and columns; focus is visible. No generated photos are used because the primary visual is the migration diff.
 
-Frontend: npm ci and npm run build. Backend: mvn -B -pl modernizer-web test. Phase 1 direct Java compilation and four isolated JUnit tests passed. Phase 2 verification and its limitations are recorded in PROGRESS.md. The full Maven reactor build and real migration require a network-enabled Maven environment, Docker, and Ollama. No external deployment is claimed by this package.
+Frontend: npm ci and npm run build. Backend: mvn -B -pl modernizer-web test. Phase 1 direct Java compilation and four isolated JUnit tests passed. Phase 2 and Phase 3 local verification and their limitations are recorded in PROGRESS.md. The full Maven reactor build and real migration require a network-enabled Maven environment, Docker, and Ollama. No external deployment is claimed by this package.

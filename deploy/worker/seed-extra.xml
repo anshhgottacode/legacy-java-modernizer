@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Operator-reviewed seed additions for the OpenRewrite Maven-only recipe set.
+     This is never generated from or supplied by an external repository. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.modernizer.worker</groupId>
+  <artifactId>trusted-recipe-seed</artifactId>
+  <version>1</version>
+  <dependencies>
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <version>8.0.33</version>
+    </dependency>
+    <dependency>
+      <groupId>org.webjars</groupId>
+      <artifactId>webjars-locator-core</artifactId>
+      <version>0.59</version>
+    </dependency>
+  </dependencies>
+</project>

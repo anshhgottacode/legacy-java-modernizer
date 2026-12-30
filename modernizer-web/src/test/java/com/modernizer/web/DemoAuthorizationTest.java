@@ -134,6 +134,38 @@ class DemoAuthorizationTest {
         verifyNoInteractions(jobs);
     }
 
+    @Test void externalGrantBindsCanonicalRepositoryCommitModeAndRetries() throws Exception {
+        auth.open(OWNER, new DemoAuthorization.WindowRequest(120, 2));
+        auth.delegate(OWNER, new DemoAuthorization.WindowRequest(60, 1));
+        var approved = ExternalRepositoryTest.external(ExternalRepositoryTest.URL, ExternalRepositoryTest.SHA);
+        expect(400, () -> auth.issue(PARTNER, new MigrationJobs.Request(null, "hybrid", 0,
+                "external", approved.repositoryUrl(), approved.commitSha())));
+        var grant = auth.issue(PARTNER, approved);
+        assertEquals(approved, grant.request());
+        expect(403, () -> auth.redeem(grant.token(), REQUEST, jobs));
+        expect(403, () -> auth.redeem(grant.token(), ExternalRepositoryTest.external(
+                "https://github.com/example/different", ExternalRepositoryTest.SHA), jobs));
+        expect(403, () -> auth.redeem(grant.token(), ExternalRepositoryTest.external(
+                ExternalRepositoryTest.URL, "1".repeat(40)), jobs));
+        expect(403, () -> auth.redeem(grant.token(), new MigrationJobs.Request(null, "llm-only", 3,
+                "external", approved.repositoryUrl(), approved.commitSha()), jobs));
+        expect(403, () -> auth.redeem(grant.token(), new MigrationJobs.Request(null, "openrewrite-only", 2,
+                "external", approved.repositoryUrl(), approved.commitSha()), jobs));
+        verifyNoInteractions(jobs);
+        assertEquals(2, auth.state(OWNER).remainingRuns());
+        assertEquals(1, auth.state(PARTNER).delegatedRemaining());
+        // The actual external runner is deliberately unavailable at this checkpoint.
+        when(jobs.start(approved)).thenThrow(new IllegalStateException("External execution is not available."));
+        var equivalent = ExternalRepositoryTest.external("https://github.com/EXAMPLE/Legacy-App/",
+                ExternalRepositoryTest.SHA.toUpperCase(Locale.ROOT));
+        assertThrows(IllegalStateException.class, () -> auth.redeem(grant.token(), equivalent, jobs));
+        assertEquals(2, auth.state(OWNER).remainingRuns());
+        assertEquals(1, auth.state(PARTNER).delegatedReserved());
+        assertTrue(auth.audit(OWNER).stream().anyMatch(e -> approved.auditRepository().equals(e.repository())));
+        auth.revokeDelegation(OWNER);
+        expect(401, () -> auth.redeem(grant.token(), approved, jobs));
+    }
+
     private MigrationJobs.Snapshot snapshot() {
         return new MigrationJobs.Snapshot(UUID.randomUUID(), REQUEST.repository(), REQUEST.mode(), "QUEUED", "QUEUED",
                 clock.instant(), null, List.of(), false);
